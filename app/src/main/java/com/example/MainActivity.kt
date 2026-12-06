@@ -460,7 +460,8 @@ private fun PulseNavHost(
                 onToggleAutoRefresh = viewModel::setAutoRefreshEnabled,
                 onSelectInterval = viewModel::setRefreshInterval,
                 onSelectTheme = viewModel::setThemePreference,
-                onToggleSaveArticle = viewModel::toggleSavedArticle
+                onToggleSaveArticle = viewModel::toggleSavedArticle,
+                onCheckForUpdates = viewModel::checkForAppUpdates
             )
         }
 

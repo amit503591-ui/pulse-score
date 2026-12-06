@@ -10,6 +10,7 @@ import com.example.data.model.SportCategory
 import com.example.data.model.SportsLeague
 import com.example.data.model.TeamMatchOutcome
 import com.example.data.model.TeamRecentMatch
+import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.TeamRepository
 import com.example.data.repository.WeatherRepository
@@ -20,6 +21,7 @@ import com.example.ui.theme.PulseWidthClass
 import com.example.ui.theme.gridColumnsFor
 import com.example.ui.theme.widthClassFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -145,5 +147,23 @@ class ExampleUnitTest {
         assertEquals(1, gridColumnsFor(412.dp))
         assertEquals(2, gridColumnsFor(700.dp))
         assertEquals(3, gridColumnsFor(1080.dp))
+    }
+
+    @Test
+    fun appUpdateVersionComparisonAndUrlTrustCheck() {
+        assertTrue(AppUpdateRepository.isNewerVersion("1.0", "v1.1"))
+        assertTrue(AppUpdateRepository.isNewerVersion("1.0", "1.0.1"))
+        assertTrue(AppUpdateRepository.isNewerVersion("1.9", "v1.10.0"))
+        assertFalse(AppUpdateRepository.isNewerVersion("1.0", "v1.0"))
+        assertFalse(AppUpdateRepository.isNewerVersion("2.0", "v1.9.9"))
+
+        assertTrue(
+            AppUpdateRepository.isTrustedGitHubUrl(
+                "https://github.com/amit503591-ui/pulse-score/releases/download/v1.1/app-release.apk"
+            )
+        )
+        assertFalse(AppUpdateRepository.isTrustedGitHubUrl("http://github.com/amit503591-ui/pulse-score/releases"))
+        assertFalse(AppUpdateRepository.isTrustedGitHubUrl("https://evil.example.com/fake.apk"))
+        assertEquals("12.5 MB", AppUpdateRepository.formatFileSize(13_107_200L))
     }
 }

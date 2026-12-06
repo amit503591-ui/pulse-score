@@ -40,4 +40,7 @@
     <string name="empty_news_subtitle">Try clearing your search filter or refreshing the sports wire.</string>
     <string name="empty_saved_articles">Bookmark any story from the News tab to read it here anytime.</string>
     <string name="back_content_desc">Navigate back</string>
+    <string name="app_updates_title">App Updates</string>
+    <string name="app_updates_subtitle">Check GitHub Releases for newer signed versions that install over your current app without losing saved data.</string>
+    <string name="check_for_updates_action">Check for Updates</string>
 </resources>

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.UserPreferences
 import com.example.data.model.ApiEndpointHealth
@@ -19,6 +20,8 @@ import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
 import com.example.data.model.TeamProfile
 import com.example.data.model.TeamSearchItem
+import com.example.data.repository.AppUpdateCheckResult
+import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.MajorEventRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.SportsRepository
@@ -56,6 +59,12 @@ sealed interface MajorEventUiState {
     data object Idle : MajorEventUiState
     data class Loading(val event: MajorSportsEvent) : MajorEventUiState
     data class Success(val detail: MajorEventDetail) : MajorEventUiState
+}
+
+sealed interface AppUpdateUiState {
+    data object Idle : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class Checked(val result: AppUpdateCheckResult) : AppUpdateUiState
 }
 
 sealed interface MatchDetailUiState {
@@ -98,6 +107,7 @@ data class PulseUiState(
     val isSearchingTeams: Boolean = false,
     val teamProfileState: TeamProfileUiState = TeamProfileUiState.Idle,
     val majorEventState: MajorEventUiState = MajorEventUiState.Idle,
+    val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     val preferences: UserPreferences = UserPreferences()
 ) {
     val displayedEvents: List<SportEvent>
@@ -132,6 +142,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     private val playerRepository = PlayerRepository()
     private val teamRepository = TeamRepository()
     private val majorEventRepository = MajorEventRepository()
+    private val appUpdateRepository = AppUpdateRepository()
     private val preferencesRepo = PreferencesRepository(application.applicationContext)
 
     private val _uiState = MutableStateFlow(PulseUiState())
@@ -144,6 +155,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     private var teamSearchJob: Job? = null
     private var teamProfileJob: Job? = null
     private var majorEventJob: Job? = null
+    private var updateCheckJob: Job? = null
     private var activeDetailEvent: SportEvent? = null
     private var activePlayerRequest: Triple<String, String?, String?>? = null
     private var activeTeamRequest: Pair<Triple<String, String?, String?>, String?>? = null
@@ -609,5 +621,14 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     fun closeMajorEvent() {
         majorEventJob?.cancel()
         _uiState.update { it.copy(majorEventState = MajorEventUiState.Idle) }
+    }
+
+    fun checkForAppUpdates() {
+        updateCheckJob?.cancel()
+        _uiState.update { it.copy(appUpdateState = AppUpdateUiState.Checking) }
+        updateCheckJob = viewModelScope.launch {
+            val result = appUpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
+            _uiState.update { it.copy(appUpdateState = AppUpdateUiState.Checked(result)) }
+        }
     }
 }
