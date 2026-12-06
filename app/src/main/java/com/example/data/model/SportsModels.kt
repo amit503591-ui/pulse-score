@@ -1,0 +1,333 @@
+package com.example.data.model
+
+enum class SportCategory(val label: String) {
+    ALL("All Sports"),
+    CRICKET("Cricket"),
+    SOCCER("Football"),
+    AMERICAN_FOOTBALL("NFL / CFB"),
+    BASKETBALL("Basketball"),
+    BASEBALL("Baseball"),
+    TENNIS("Tennis"),
+    HOCKEY("Hockey"),
+    MOTORSPORT("F1 Racing"),
+    COMBAT("UFC / MMA"),
+    GOLF("Golf"),
+    RUGBY("Rugby")
+}
+
+enum class SportsLeague(
+    val id: String,
+    val displayName: String,
+    val shortLabel: String,
+    val sportPath: String,
+    val leaguePath: String,
+    val category: SportCategory,
+    val defaultPinned: Boolean
+) {
+    IPL(
+        id = "ipl",
+        displayName = "IPL Cricket",
+        shortLabel = "IPL",
+        sportPath = "cricket",
+        leaguePath = "8048",
+        category = SportCategory.CRICKET,
+        defaultPinned = true
+    ),
+    ICC_CRICKET(
+        id = "icc_cricket",
+        displayName = "Int'l Cricket",
+        shortLabel = "Cricket",
+        sportPath = "cricket",
+        leaguePath = "8039",
+        category = SportCategory.CRICKET,
+        defaultPinned = true
+    ),
+    PREMIER_LEAGUE(
+        id = "epl",
+        displayName = "Premier League",
+        shortLabel = "EPL",
+        sportPath = "soccer",
+        leaguePath = "eng.1",
+        category = SportCategory.SOCCER,
+        defaultPinned = true
+    ),
+    CHAMPIONS_LEAGUE(
+        id = "ucl",
+        displayName = "Champions League",
+        shortLabel = "UCL",
+        sportPath = "soccer",
+        leaguePath = "uefa.champions",
+        category = SportCategory.SOCCER,
+        defaultPinned = true
+    ),
+    LA_LIGA(
+        id = "laliga",
+        displayName = "La Liga",
+        shortLabel = "LaLiga",
+        sportPath = "soccer",
+        leaguePath = "esp.1",
+        category = SportCategory.SOCCER,
+        defaultPinned = false
+    ),
+    SERIE_A(
+        id = "seriea",
+        displayName = "Serie A",
+        shortLabel = "Serie A",
+        sportPath = "soccer",
+        leaguePath = "ita.1",
+        category = SportCategory.SOCCER,
+        defaultPinned = false
+    ),
+    BUNDESLIGA(
+        id = "bundesliga",
+        displayName = "Bundesliga",
+        shortLabel = "Bundesliga",
+        sportPath = "soccer",
+        leaguePath = "ger.1",
+        category = SportCategory.SOCCER,
+        defaultPinned = false
+    ),
+    MLS(
+        id = "mls",
+        displayName = "MLS",
+        shortLabel = "MLS",
+        sportPath = "soccer",
+        leaguePath = "usa.1",
+        category = SportCategory.SOCCER,
+        defaultPinned = false
+    ),
+    NBA(
+        id = "nba",
+        displayName = "NBA",
+        shortLabel = "NBA",
+        sportPath = "basketball",
+        leaguePath = "nba",
+        category = SportCategory.BASKETBALL,
+        defaultPinned = true
+    ),
+    WNBA(
+        id = "wnba",
+        displayName = "WNBA",
+        shortLabel = "WNBA",
+        sportPath = "basketball",
+        leaguePath = "wnba",
+        category = SportCategory.BASKETBALL,
+        defaultPinned = false
+    ),
+    NFL(
+        id = "nfl",
+        displayName = "NFL",
+        shortLabel = "NFL",
+        sportPath = "football",
+        leaguePath = "nfl",
+        category = SportCategory.AMERICAN_FOOTBALL,
+        defaultPinned = true
+    ),
+    NCAAF(
+        id = "ncaaf",
+        displayName = "College Football",
+        shortLabel = "NCAAF",
+        sportPath = "football",
+        leaguePath = "college-football",
+        category = SportCategory.AMERICAN_FOOTBALL,
+        defaultPinned = false
+    ),
+    MLB(
+        id = "mlb",
+        displayName = "MLB Baseball",
+        shortLabel = "MLB",
+        sportPath = "baseball",
+        leaguePath = "mlb",
+        category = SportCategory.BASEBALL,
+        defaultPinned = true
+    ),
+    NHL(
+        id = "nhl",
+        displayName = "NHL Hockey",
+        shortLabel = "NHL",
+        sportPath = "hockey",
+        leaguePath = "nhl",
+        category = SportCategory.HOCKEY,
+        defaultPinned = false
+    ),
+    ATP_TENNIS(
+        id = "atp",
+        displayName = "ATP Tennis",
+        shortLabel = "ATP",
+        sportPath = "tennis",
+        leaguePath = "atp",
+        category = SportCategory.TENNIS,
+        defaultPinned = false
+    ),
+    WTA_TENNIS(
+        id = "wta",
+        displayName = "WTA Tennis",
+        shortLabel = "WTA",
+        sportPath = "tennis",
+        leaguePath = "wta",
+        category = SportCategory.TENNIS,
+        defaultPinned = false
+    ),
+    FORMULA_1(
+        id = "f1",
+        displayName = "Formula 1",
+        shortLabel = "F1",
+        sportPath = "racing",
+        leaguePath = "f1",
+        category = SportCategory.MOTORSPORT,
+        defaultPinned = false
+    ),
+    UFC(
+        id = "ufc",
+        displayName = "UFC / MMA",
+        shortLabel = "UFC",
+        sportPath = "mma",
+        leaguePath = "ufc",
+        category = SportCategory.COMBAT,
+        defaultPinned = false
+    ),
+    PGA_GOLF(
+        id = "pga",
+        displayName = "PGA Golf",
+        shortLabel = "PGA",
+        sportPath = "golf",
+        leaguePath = "pga",
+        category = SportCategory.GOLF,
+        defaultPinned = false
+    ),
+    RUGBY(
+        id = "rugby",
+        displayName = "Rugby Union",
+        shortLabel = "Rugby",
+        sportPath = "rugby",
+        leaguePath = "267979",
+        category = SportCategory.RUGBY,
+        defaultPinned = false
+    );
+
+    companion object {
+        fun fromId(id: String): SportsLeague? = entries.find { it.id == id }
+        val defaultPinnedIds: Set<String> = entries.filter { it.defaultPinned }.map { it.id }.toSet()
+    }
+}
+
+enum class MatchState {
+    LIVE, UPCOMING, FINAL
+}
+
+data class TeamCompetitor(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val abbreviation: String,
+    val logoUrl: String?,
+    val score: String,
+    val record: String,
+    val isHome: Boolean,
+    val isWinner: Boolean,
+    val accentHex: String?,
+    val lineScores: List<String>
+)
+
+data class SportEvent(
+    val id: String,
+    val league: SportsLeague,
+    val name: String,
+    val shortName: String,
+    val startTimeIso: String,
+    val formattedStartTime: String,
+    val state: MatchState,
+    val statusDetail: String,
+    val statusShortDetail: String,
+    val displayClock: String,
+    val period: Int,
+    val awayTeam: TeamCompetitor,
+    val homeTeam: TeamCompetitor,
+    val venueName: String?,
+    val venueLocation: String?,
+    val broadcast: String?,
+    val headlineNote: String?
+)
+
+data class NewsArticle(
+    val id: String,
+    val league: SportsLeague,
+    val headline: String,
+    val description: String,
+    val publishedIso: String,
+    val relativeTime: String,
+    val byline: String,
+    val imageUrl: String?,
+    val webUrl: String?,
+    val tags: List<String>
+)
+
+data class TeamStatRow(
+    val label: String,
+    val awayValue: String,
+    val homeValue: String,
+    val awayFraction: Float,
+    val homeFraction: Float
+)
+
+data class MatchPlayItem(
+    val id: String,
+    val clock: String,
+    val periodLabel: String,
+    val text: String,
+    val scoreSummary: String?,
+    val isScoringPlay: Boolean
+)
+
+data class MatchLeaderItem(
+    val category: String,
+    val playerName: String,
+    val position: String,
+    val teamAbbreviation: String,
+    val statLine: String,
+    val headshotUrl: String?
+)
+
+data class VenueWeather(
+    val locationName: String,
+    val temperatureC: Double,
+    val feelsLikeC: Double,
+    val windSpeedKmh: Double,
+    val humidityPercent: Int,
+    val weatherCode: Int,
+    val conditionLabel: String,
+    val isDay: Boolean
+) {
+    val temperatureF: Int
+        get() = ((temperatureC * 9.0 / 5.0) + 32.0).toInt()
+}
+
+data class MatchDetail(
+    val event: SportEvent,
+    val attendance: Int?,
+    val venueWeather: VenueWeather?,
+    val teamStats: List<TeamStatRow>,
+    val keyPlays: List<MatchPlayItem>,
+    val leaders: List<MatchLeaderItem>
+)
+
+data class ApiEndpointHealth(
+    val league: SportsLeague,
+    val endpointUrl: String,
+    val isHealthy: Boolean,
+    val latencyMs: Long,
+    val itemCount: Int,
+    val lastError: String?
+)
+
+enum class DateFilterOption(val offsetDays: Int) {
+    YESTERDAY(-1),
+    TODAY(0),
+    TOMORROW(1)
+}
+
+data class GameHighScores(
+    val cricketBestRuns: Int = 0,
+    val penaltyBestGoals: Int = 0,
+    val basketballBestScore: Int = 0
+)

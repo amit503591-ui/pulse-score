@@ -1,0 +1,6 @@
+{
+  "name": "PulseScore",
+  "description": "Real-time sports events, live score updates, match stats, and breaking sports news auto-fetched via live REST APIs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
