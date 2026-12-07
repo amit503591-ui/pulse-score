@@ -32,10 +32,10 @@ jobs:
       - name: Accept Android SDK Licenses
         run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle 9.9.3
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '9.9.3'
 
       - name: Ensure Debug Keystore Exists for CI Debug Builds
         run: |
