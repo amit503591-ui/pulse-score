@@ -26,7 +26,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Setup Android SDK & Accept Licenses
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
       - name: Accept Android SDK Licenses
@@ -37,39 +37,23 @@ jobs:
         with:
           gradle-version: '9.9.3'
 
-      - name: Ensure Debug Keystore Exists for CI Debug Builds
+      - name: Ensure Debug Keystore Exists for CI Builds
         run: |
           if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "${{ github.workspace }}/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Run Unit Tests
-        run: gradle :app:testDebugUnitTest --no-daemon
-
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
-
-      - name: Decode Release Upload Keystore
-        id: keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
-            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Release signing secrets not configured; skipping signed release build."
-            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            if [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
+              tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
+              echo "Decoded project debug.keystore from debug.keystore.base64."
+            else
+              keytool -genkeypair -v \
+                -keystore "${{ github.workspace }}/debug.keystore" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
       - name: Resolve Release Version for In-Place Upgrades
@@ -84,15 +68,79 @@ jobs:
           echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
 
+      - name: Run Unit Tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Build Debug APK
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Prepare Release Signing Keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ]; then
+            EFFECTIVE_KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+              FIRST_ALIAS=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}')
+              if [ -n "$FIRST_ALIAS" ]; then
+                echo "Mapping keystore alias '$FIRST_ALIAS' -> 'upload' on temporary CI copy."
+                keytool -changealias -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$FIRST_ALIAS" -destalias upload -keypass "$EFFECTIVE_KEY_PASSWORD"
+              fi
+            fi
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=release-secret" >> "$GITHUB_OUTPUT"
+            echo "### Release Signing: Production Upload Keystore (GitHub Secrets)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Signed with your repository's configured upload keystore secrets." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f "${{ github.workspace }}/debug.keystore" ]; then
+            cp "${{ github.workspace }}/debug.keystore" "$KEYSTORE_FILE"
+            keytool -changealias \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -destalias upload \
+              -keypass android
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=project-keystore" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release secrets (ANDROID_KEYSTORE_BASE64, STORE_PASSWORD) are not set; signing release APK/AAB with the consistent project keystore so GitHub always outputs a signed installable APK. Configure GitHub Secrets before publishing to Google Play Console."
+            {
+              echo "### Release Signing: Project Keystore Fallback"
+              echo "Release signing secrets (\`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) were not configured, so this build was signed using the project's consistent keystore (\`debug.keystore.base64\`)."
+              echo "- **Direct installs & GitHub in-place updates:** Ready to install over existing PulseScore builds without losing data."
+              echo "- **Google Play Console publishing:** Add \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** to sign with your private Play upload key."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::No signing keystore available."
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=none" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
       - name: Build Signed Release APK & Play Store AAB
         if: steps.keystore.outputs.has_keystore == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_MODE: ${{ steps.keystore.outputs.signing_mode }}
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: gradle :app:assembleRelease :app:bundleRelease --no-daemon
+        run: |
+          if [ "$SIGNING_MODE" = "release-secret" ]; then
+            export STORE_PASSWORD="$SECRET_STORE_PASSWORD"
+            export KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
+          else
+            export STORE_PASSWORD="android"
+            export KEY_PASSWORD="android"
+          fi
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon
 
       - name: Verify Release APK Signature (Play Protect v2/v3 Check)
         if: steps.keystore.outputs.has_keystore == 'true'
