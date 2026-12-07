@@ -35,6 +35,9 @@ interface EspnApiService {
         @Query("event") eventId: String
     ): EspnSummaryResponse
 
+    @GET("apis/site/v2/sports/cricket/scorepanel")
+    suspend fun getCricketScorepanel(): EspnScorepanelResponse
+
     companion object {
         const val BASE_URL = "https://site.api.espn.com/"
 

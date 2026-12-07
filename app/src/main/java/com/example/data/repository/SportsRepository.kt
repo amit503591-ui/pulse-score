@@ -7,14 +7,17 @@ import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
 import com.example.data.model.NewsArticle
+import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
 import com.example.data.model.TeamCompetitor
 import com.example.data.model.TeamStatRow
+import com.example.data.remote.CricketSourcesApiService
 import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnCompetitionDto
 import com.example.data.remote.EspnCompetitorDto
 import com.example.data.remote.EspnEventDto
+import com.example.data.remote.SportsDbCricketEventDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,7 +47,8 @@ data class NewsFetchResult(
 
 class SportsRepository(
     private val api: EspnApiService = EspnApiService.create(),
-    private val weatherRepository: WeatherRepository = WeatherRepository()
+    private val weatherRepository: WeatherRepository = WeatherRepository(),
+    private val cricketSourcesApi: CricketSourcesApiService = CricketSourcesApiService.create()
 ) {
 
     suspend fun fetchScoreboards(
@@ -52,9 +56,11 @@ class SportsRepository(
         dateFilter: DateFilterOption
     ): ScoreboardFetchResult = withContext(Dispatchers.IO) {
         val dateParam = buildDateQueryParam(dateFilter.offsetDays)
+        val isoDateParam = buildIsoDateParam(dateFilter.offsetDays)
+        val includesCricket = leagues.any { it.category == SportCategory.CRICKET }
 
-        val leagueResults = coroutineScope {
-            leagues.map { league ->
+        val (leagueResults, extraCricketResults) = coroutineScope {
+            val primaryDeferred = leagues.map { league ->
                 async {
                     val startNs = System.nanoTime()
                     val url = "${EspnApiService.BASE_URL}apis/site/v2/sports/${league.sportPath}/${league.leaguePath}/scoreboard?dates=$dateParam"
@@ -96,11 +102,35 @@ class SportsRepository(
                         )
                     }
                 }
-            }.awaitAll()
+            }
+
+            val extraDeferred = if (includesCricket) {
+                listOf(
+                    async { fetchEspnCricketScorepanel() },
+                    async { fetchTheSportsDbCricketEvents(isoDateParam) }
+                )
+            } else {
+                emptyList()
+            }
+
+            primaryDeferred.awaitAll() to extraDeferred.awaitAll()
         }
 
-        val allEvents = leagueResults.flatMap { it.first }
+        val combinedResults = leagueResults + extraCricketResults
+        val seenMatchups = mutableSetOf<String>()
+        val allEvents = combinedResults.flatMap { it.first }
             .distinctBy { "${it.league.id}_${it.id}" }
+            .filter { ev ->
+                if (ev.league.category != SportCategory.CRICKET) {
+                    true
+                } else {
+                    val key = listOf(
+                        ev.awayTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }.take(10),
+                        ev.homeTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }.take(10)
+                    ).sorted().joinToString("_vs_")
+                    seenMatchups.add(key)
+                }
+            }
             .sortedWith(
                 compareBy<SportEvent> {
                     when (it.state) {
@@ -110,8 +140,8 @@ class SportsRepository(
                     }
                 }.thenBy { it.startTimeIso }
             )
-        val healthList = leagueResults.map { it.second }
-        val anySucceeded = leagueResults.any { it.third }
+        val healthList = combinedResults.map { it.second }
+        val anySucceeded = combinedResults.any { it.third }
         val errorMsg = if (!anySucceeded) {
             healthList.firstOrNull { it.lastError != null }?.lastError
                 ?: "Unable to reach live sports API. Check your internet connection."
@@ -126,6 +156,194 @@ class SportsRepository(
             anySucceeded = anySucceeded,
             errorMessage = errorMsg
         )
+    }
+
+    private suspend fun fetchEspnCricketScorepanel(): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val url = "${EspnApiService.BASE_URL}apis/site/v2/sports/cricket/scorepanel"
+        return try {
+            val response = api.getCricketScorepanel()
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = response.scores.orEmpty().flatMap { group ->
+                val leagueName = group.leagues?.firstOrNull()?.name.orEmpty()
+                val resolvedLeague = resolveCricketLeagueByName(leagueName)
+                group.events.orEmpty().flatMap { dto ->
+                    mapEventDtos(dto, resolvedLeague).map { ev ->
+                        if (ev.headlineNote.isNullOrBlank() && leagueName.isNotBlank()) {
+                            ev.copy(headlineNote = "ESPN Cricket • $leagueName")
+                        } else {
+                            ev
+                        }
+                    }
+                }
+            }
+            Triple(
+                mapped,
+                ApiEndpointHealth(
+                    league = SportsLeague.ICC_CRICKET,
+                    endpointUrl = url,
+                    isHealthy = true,
+                    latencyMs = elapsedMs,
+                    itemCount = mapped.size,
+                    lastError = null
+                ),
+                true
+            )
+        } catch (e: Exception) {
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            Triple(
+                emptyList(),
+                ApiEndpointHealth(
+                    league = SportsLeague.ICC_CRICKET,
+                    endpointUrl = url,
+                    isHealthy = false,
+                    latencyMs = elapsedMs,
+                    itemCount = 0,
+                    lastError = e.localizedMessage ?: "ESPN Cricket Scorepanel unavailable"
+                ),
+                false
+            )
+        }
+    }
+
+    private suspend fun fetchTheSportsDbCricketEvents(
+        isoDate: String
+    ): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val url = "https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$isoDate&s=Cricket"
+        return try {
+            val response = cricketSourcesApi.getCricketEventsByDay(isoDate, "Cricket")
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = response.events.orEmpty().mapNotNull { dto ->
+                mapSportsDbCricketEvent(dto)
+            }
+            Triple(
+                mapped,
+                ApiEndpointHealth(
+                    league = SportsLeague.T20_INTERNATIONAL,
+                    endpointUrl = url,
+                    isHealthy = true,
+                    latencyMs = elapsedMs,
+                    itemCount = mapped.size,
+                    lastError = null
+                ),
+                true
+            )
+        } catch (e: Exception) {
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            Triple(
+                emptyList(),
+                ApiEndpointHealth(
+                    league = SportsLeague.T20_INTERNATIONAL,
+                    endpointUrl = url,
+                    isHealthy = false,
+                    latencyMs = elapsedMs,
+                    itemCount = 0,
+                    lastError = e.localizedMessage ?: "TheSportsDB Cricket feed unavailable"
+                ),
+                false
+            )
+        }
+    }
+
+    private fun resolveCricketLeagueByName(name: String): SportsLeague {
+        val lower = name.lowercase(Locale.US)
+        return when {
+            lower.contains("indian premier") || lower.contains("ipl") -> SportsLeague.IPL
+            lower.contains("big bash") || lower.contains("bbl") -> SportsLeague.BBL_CRICKET
+            lower.contains("women") || lower.contains("wpl") -> SportsLeague.WPL_CRICKET
+            lower.contains("ashes") || lower.contains("test") -> SportsLeague.TEST_CRICKET
+            lower.contains("t20") -> SportsLeague.T20_INTERNATIONAL
+            else -> SportsLeague.ICC_CRICKET
+        }
+    }
+
+    private fun mapSportsDbCricketEvent(dto: SportsDbCricketEventDto): SportEvent? {
+        val homeName = dto.strHomeTeam?.trim().orEmpty()
+        val awayName = dto.strAwayTeam?.trim().orEmpty()
+        if (homeName.isBlank() || awayName.isBlank()) return null
+
+        val leagueName = dto.strLeague?.trim().orEmpty().ifBlank { "Global Cricket" }
+        val league = resolveCricketLeagueByName(leagueName)
+        val rawStatus = dto.strStatus?.trim().orEmpty()
+        val lowerStatus = rawStatus.lowercase(Locale.US)
+
+        val state = when {
+            lowerStatus.contains("live") || lowerStatus.contains("in progress") || lowerStatus.contains("innings") -> MatchState.LIVE
+            lowerStatus.contains("ft") || lowerStatus.contains("finished") || lowerStatus.contains("completed") ||
+                (!dto.intHomeScore.isNullOrBlank() && !dto.intAwayScore.isNullOrBlank()) -> MatchState.FINAL
+            else -> MatchState.UPCOMING
+        }
+
+        val homeScore = dto.intHomeScore?.takeIf { it.isNotBlank() } ?: "-"
+        val awayScore = dto.intAwayScore?.takeIf { it.isNotBlank() } ?: "-"
+        val homeInt = homeScore.toIntOrNull()
+        val awayInt = awayScore.toIntOrNull()
+
+        val iso = dto.strTimestamp?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(dto.dateEvent, dto.strTime?.takeIf { it.isNotBlank() })
+                .joinToString("T")
+                .ifBlank { "" }
+
+        return SportEvent(
+            id = "tsdb_${dto.idEvent ?: "${homeName}_${awayName}".hashCode()}",
+            league = league,
+            name = dto.strEvent?.takeIf { it.isNotBlank() } ?: "$awayName vs $homeName",
+            shortName = "${shortCode(awayName)} vs ${shortCode(homeName)}",
+            startTimeIso = iso,
+            formattedStartTime = if (iso.isNotBlank()) formatEventStartTime(iso) else "Scheduled",
+            state = state,
+            statusDetail = dto.strResult?.takeIf { it.isNotBlank() }
+                ?: rawStatus.takeIf { it.isNotBlank() }
+                ?: leagueName,
+            statusShortDetail = rawStatus.takeIf { it.isNotBlank() }
+                ?: when (state) {
+                    MatchState.LIVE -> "LIVE"
+                    MatchState.FINAL -> "FINAL"
+                    MatchState.UPCOMING -> "Scheduled"
+                },
+            displayClock = "",
+            period = 0,
+            awayTeam = TeamCompetitor(
+                id = "tsdb_a_${awayName.hashCode()}",
+                name = awayName,
+                shortName = awayName,
+                abbreviation = shortCode(awayName),
+                logoUrl = dto.strAwayTeamBadge,
+                score = awayScore,
+                record = "",
+                isHome = false,
+                isWinner = state == MatchState.FINAL && awayInt != null && homeInt != null && awayInt > homeInt,
+                accentHex = null,
+                lineScores = emptyList()
+            ),
+            homeTeam = TeamCompetitor(
+                id = "tsdb_h_${homeName.hashCode()}",
+                name = homeName,
+                shortName = homeName,
+                abbreviation = shortCode(homeName),
+                logoUrl = dto.strHomeTeamBadge,
+                score = homeScore,
+                record = "",
+                isHome = true,
+                isWinner = state == MatchState.FINAL && awayInt != null && homeInt != null && homeInt > awayInt,
+                accentHex = null,
+                lineScores = emptyList()
+            ),
+            venueName = dto.strVenue?.takeIf { it.isNotBlank() },
+            venueLocation = dto.strCountry?.takeIf { it.isNotBlank() },
+            broadcast = "TheSportsDB",
+            headlineNote = "TheSportsDB Cricket • $leagueName"
+        )
+    }
+
+    private fun shortCode(teamName: String): String {
+        val parts = teamName.split(" ").filter { it.isNotBlank() }
+        return if (parts.size >= 2) {
+            parts.take(3).map { it.first().uppercaseChar() }.joinToString("")
+        } else {
+            teamName.take(3).uppercase(Locale.US)
+        }
     }
 
     suspend fun fetchNews(leagues: List<SportsLeague>): NewsFetchResult = withContext(Dispatchers.IO) {
@@ -193,6 +411,33 @@ class SportsRepository(
     suspend fun fetchMatchDetail(fallbackEvent: SportEvent): Result<MatchDetail> =
         withContext(Dispatchers.IO) {
             runCatching {
+                if (fallbackEvent.id.startsWith("tsdb_")) {
+                    val venueWeather = weatherRepository.fetchWeatherForEvent(
+                        event = fallbackEvent,
+                        fallbackDisplayCondition = null,
+                        fallbackTempF = null
+                    )
+                    return@runCatching MatchDetail(
+                        event = fallbackEvent,
+                        attendance = null,
+                        venueWeather = venueWeather,
+                        teamStats = emptyList(),
+                        keyPlays = listOfNotNull(
+                            fallbackEvent.statusDetail.takeIf { it.isNotBlank() }?.let { status ->
+                                MatchPlayItem(
+                                    id = "tsdb_status",
+                                    clock = fallbackEvent.formattedStartTime,
+                                    periodLabel = fallbackEvent.league.shortLabel,
+                                    text = status,
+                                    scoreSummary = "${fallbackEvent.awayTeam.abbreviation} ${fallbackEvent.awayTeam.score} - ${fallbackEvent.homeTeam.score} ${fallbackEvent.homeTeam.abbreviation}",
+                                    isScoringPlay = false
+                                )
+                            }
+                        ),
+                        leaders = emptyList()
+                    )
+                }
+
                 val summary = api.getMatchSummary(
                     sport = fallbackEvent.league.sportPath,
                     league = fallbackEvent.league.leaguePath,
@@ -487,6 +732,13 @@ class SportsRepository(
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, offsetDays)
         val fmt = SimpleDateFormat("yyyyMMdd", Locale.US)
+        return fmt.format(cal.time)
+    }
+
+    private fun buildIsoDateParam(offsetDays: Int): String {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, offsetDays)
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return fmt.format(cal.time)
     }
 

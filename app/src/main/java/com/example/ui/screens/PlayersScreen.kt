@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,13 +45,18 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.data.model.CricketFactCategory
+import com.example.data.model.CricketFactEntry
+import com.example.data.model.CricketFactsCatalog
 import com.example.data.model.FeaturedAthlete
 import com.example.data.model.FeaturedAthletesCatalog
 import com.example.data.model.FeaturedTeam
@@ -93,7 +103,9 @@ fun PlayersScreen(
     modifier: Modifier = Modifier
 ) {
     val pulseColors = LocalPulseColors.current
+    val context = LocalContext.current
     val activeTab = uiState.selectedExploreTab
+    var selectedCricketFactCategory by rememberSaveable { mutableStateOf(CricketFactCategory.ALL) }
 
     val availableCategories = remember {
         val present = (FeaturedAthletesCatalog.legends.map { it.category } +
@@ -458,13 +470,13 @@ fun PlayersScreen(
                     }
                 }
 
-                // TAB 2: UPCOMING WORLD SPORTS EVENTS
+                // TAB 2: UPCOMING WORLD SPORTS EVENTS & CRICKET FACTS
                 else -> {
                     item(key = "events_banner") {
                         ExploreHeroBanner(
-                            badge = "GLOBAL TOURNAMENT GUIDE",
-                            title = "Upcoming World Sports Events",
-                            subtitle = "FIFA World Cup, Cricket World Cup, Olympics & more — edition numbers, hosts & key facts.",
+                            badge = "GLOBAL TOURNAMENTS & CRICKET ALMANAC",
+                            title = "Upcoming World Events & Cricket Facts",
+                            subtitle = "FIFA World Cup, ICC World Cups, WTC, Ashes, Olympics & verified multi-source cricket facts.",
                             modifier = Modifier.padding(horizontal = sidePad)
                         )
                     }
@@ -483,8 +495,146 @@ fun PlayersScreen(
                             repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
+
+                    if (uiState.selectedPlayerCategory == SportCategory.ALL ||
+                        uiState.selectedPlayerCategory == SportCategory.CRICKET
+                    ) {
+                        item(key = "cricket_facts_header") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = sidePad, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "CRICKET FACTS & RECORDS ALMANAC",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = pulseColors.goldAccent
+                                )
+                                Text(
+                                    text = "Multi-source verified facts from ICC, Wisden, MCC Laws, ESPNcricinfo & Wikipedia",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(CricketFactCategory.entries, key = { "cf_cat_${it.name}" }) { cat ->
+                                        val isSelected = selectedCricketFactCategory == cat
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { selectedCricketFactCategory = cat },
+                                            modifier = Modifier.testTag("cricket_fact_cat_${cat.name.lowercase()}"),
+                                            label = { Text(cat.label, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = pulseColors.cardSurface,
+                                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val visibleFacts = if (selectedCricketFactCategory == CricketFactCategory.ALL) {
+                            CricketFactsCatalog.facts
+                        } else {
+                            CricketFactsCatalog.facts.filter { it.category == selectedCricketFactCategory }
+                        }
+
+                        items(
+                            items = visibleFacts.chunked(columns),
+                            key = { chunk -> "cf_row_${chunk.first().id}" }
+                        ) { rowFacts ->
+                            AdaptiveGridRow(columns = columns, sidePad = sidePad) {
+                                rowFacts.forEach { fact ->
+                                    CricketFactAlmanacCard(
+                                        fact = fact,
+                                        onOpenSource = {
+                                            val slug = fact.wikiArticleTitle.trim().replace(" ", "_")
+                                            val url = "https://en.wikipedia.org/wiki/$slug"
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(columns - rowFacts.size) { Spacer(modifier = Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CricketFactAlmanacCard(
+    fact: CricketFactEntry,
+    onOpenSource: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pulseColors = LocalPulseColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("cricket_fact_${fact.id}")
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpenSource),
+        shape = RoundedCornerShape(16.dp),
+        color = pulseColors.cardSurface,
+        border = BorderStroke(1.dp, pulseColors.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = fact.highlightValue,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = ScoreMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = fact.sourceLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = pulseColors.goldAccent,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = fact.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = fact.detail,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

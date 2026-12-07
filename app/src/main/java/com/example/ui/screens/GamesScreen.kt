@@ -17,11 +17,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Grid4x4
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.SportsBasketball
 import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,26 +51,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GameHighScores
+import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.Minion3DArena
+import com.example.ui.screens.games.ChessBoard
+import com.example.ui.screens.games.Game2048Board
+import com.example.ui.screens.games.SlidingPuzzleBoard
+import com.example.ui.screens.games.SolitaireBoard
+import com.example.ui.screens.games.SudokuBoard
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
 
-private data class ArcadeGameOption(
+private enum class ArcadeFilter(val label: String) {
+    ALL("All Games"),
+    CLASSICS_2D("2D Classics"),
+    SPORTS_3D("Sports & 3D")
+}
+
+private enum class ArcadeGameId(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val testTag: String
-)
-
-private val arcadeGames = listOf(
-    ArcadeGameOption("3D Minion", "Live Score 3D", Icons.Rounded.AutoAwesome, "game_tab_minion3d"),
-    ArcadeGameOption("Cricket", "IPL Super Over", Icons.Rounded.SportsCricket, "game_tab_cricket"),
-    ArcadeGameOption("Penalties", "5-Kick Duel", Icons.Rounded.SportsSoccer, "game_tab_penalty"),
-    ArcadeGameOption("3-Pt Swish", "30s Contest", Icons.Rounded.SportsBasketball, "game_tab_basketball")
-)
+    val testTag: String,
+    val isClassic2D: Boolean
+) {
+    MINION_3D("3D Minion", "Live Match 3D", Icons.Rounded.AutoAwesome, "game_tab_minion3d", false),
+    CHESS("Chess", "vs AI & 2P", Icons.Rounded.Casino, "game_tab_chess", true),
+    GAME_2048("2048", "Merge Tiles", Icons.Rounded.Grid4x4, "game_tab_2048", true),
+    SUDOKU("Sudoku", "9×9 Logic", Icons.Rounded.GridOn, "game_tab_sudoku", true),
+    PUZZLE("Puzzle", "3×3 & 4×4", Icons.Rounded.Extension, "game_tab_puzzle", true),
+    SOLITAIRE("Solitaire", "Klondike", Icons.Rounded.Style, "game_tab_solitaire", true),
+    CRICKET("Cricket", "Super Over", Icons.Rounded.SportsCricket, "game_tab_cricket", false),
+    PENALTIES("Penalties", "5-Kick Duel", Icons.Rounded.SportsSoccer, "game_tab_penalty", false),
+    BASKETBALL("3-Pt Swish", "30s Contest", Icons.Rounded.SportsBasketball, "game_tab_basketball", false)
+}
 
 @Composable
 fun GamesScreen(
@@ -72,13 +97,29 @@ fun GamesScreen(
     onRecordCricket: (Int) -> Unit,
     onRecordPenalty: (Int) -> Unit,
     onRecordBasketball: (Int) -> Unit,
+    onRecord2048: (Int) -> Unit,
+    onRecordPuzzleMoves: (Int) -> Unit,
+    onRecordSudokuWin: () -> Unit,
+    onRecordChessWin: () -> Unit,
+    onRecordSolitaireWin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pulseColors = LocalPulseColors.current
-    var selectedGameIndex by rememberSaveable { mutableIntStateOf(0) }
+    var selectedFilter by rememberSaveable { mutableStateOf(ArcadeFilter.ALL) }
+    var selectedGameId by rememberSaveable { mutableStateOf(ArcadeGameId.MINION_3D) }
     var syncedEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var arcadeAwayScore by rememberSaveable { mutableIntStateOf(0) }
     var arcadeHomeScore by rememberSaveable { mutableIntStateOf(0) }
+
+    val visibleGames = remember(selectedFilter) {
+        when (selectedFilter) {
+            ArcadeFilter.ALL -> ArcadeGameId.entries
+            ArcadeFilter.CLASSICS_2D -> ArcadeGameId.entries.filter { it.isClassic2D }
+            ArcadeFilter.SPORTS_3D -> ArcadeGameId.entries.filter { !it.isClassic2D }
+        }
+    }
+
+    val activeGame = if (selectedGameId in visibleGames) selectedGameId else visibleGames.first()
 
     val syncedEvent = remember(liveEvents, syncedEventId) {
         liveEvents.firstOrNull { it.id == syncedEventId }
@@ -89,7 +130,7 @@ fun GamesScreen(
             .fillMaxSize()
             .testTag("games_screen"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header with Day/Night toggle
         item(key = "games_header") {
@@ -117,12 +158,12 @@ fun GamesScreen(
                     }
                     Column {
                         Text(
-                            text = "SPORTS ARCADE",
-                            style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 1.2.sp),
+                            text = "SPORTS & 2D ARCADE",
+                            style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 1.1.sp),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "3D MINION LIVE ARENA & MINI-GAMES",
+                            text = "CHESS • 2048 • SUDOKU • PUZZLE • SOLITAIRE • 3D LIVE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -136,20 +177,58 @@ fun GamesScreen(
             }
         }
 
+        // Category Filter Pills
+        item(key = "arcade_filter_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ArcadeFilter.entries.forEach { filter ->
+                    val isSelected = selectedFilter == filter
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedFilter = filter
+                            val nextList = when (filter) {
+                                ArcadeFilter.ALL -> ArcadeGameId.entries
+                                ArcadeFilter.CLASSICS_2D -> ArcadeGameId.entries.filter { it.isClassic2D }
+                                ArcadeFilter.SPORTS_3D -> ArcadeGameId.entries.filter { !it.isClassic2D }
+                            }
+                            if (selectedGameId !in nextList) {
+                                selectedGameId = nextList.first()
+                            }
+                        },
+                        modifier = Modifier.testTag("arcade_filter_${filter.name.lowercase()}"),
+                        leadingIcon = if (filter == ArcadeFilter.ALL) {
+                            { Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        } else {
+                            null
+                        },
+                        label = { Text(filter.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = pulseColors.cardSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
+        }
+
         // Game Switcher Cards
         item(key = "game_selector") {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(arcadeGames.indices.toList(), key = { "tab_$it" }) { idx ->
-                    val option = arcadeGames[idx]
-                    val selected = selectedGameIndex == idx
+                items(visibleGames, key = { it.name }) { game ->
+                    val selected = activeGame == game
                     Surface(
                         modifier = Modifier
-                            .testTag(option.testTag)
+                            .testTag(game.testTag)
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { selectedGameIndex = idx },
+                            .clickable { selectedGameId = game },
                         shape = RoundedCornerShape(16.dp),
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else pulseColors.cardSurface,
                         border = BorderStroke(
@@ -158,24 +237,24 @@ fun GamesScreen(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
-                                imageVector = option.icon,
-                                contentDescription = option.title,
-                                modifier = Modifier.size(22.dp),
+                                imageVector = game.icon,
+                                contentDescription = game.title,
+                                modifier = Modifier.size(21.dp),
                                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = option.title,
+                                text = game.title,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
                             Text(
-                                text = option.subtitle,
+                                text = game.subtitle,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -186,12 +265,11 @@ fun GamesScreen(
             }
         }
 
-        // Active Playable Mini-Game
-        item(key = "active_game_$selectedGameIndex") {
-            when (selectedGameIndex) {
-                0 -> {
+        // Active Playable Game
+        item(key = "active_game_${activeGame.name}") {
+            when (activeGame) {
+                ArcadeGameId.MINION_3D -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Optional Live Match Sync Picker for 3D Minion Gameplay
                         if (liveEvents.isNotEmpty()) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -249,7 +327,7 @@ fun GamesScreen(
                             homeScoreText = syncedEvent?.homeTeam?.score ?: arcadeHomeScore.toString(),
                             sportCategory = syncedEvent?.league?.category ?: SportCategory.SOCCER,
                             venueWeather = null,
-                            matchState = syncedEvent?.state ?: com.example.data.model.MatchState.LIVE,
+                            matchState = syncedEvent?.state ?: MatchState.LIVE,
                             statusClock = syncedEvent?.statusShortDetail ?: "LIVE ARCADE",
                             awayColorHex = syncedEvent?.awayTeam?.accentHex,
                             homeColorHex = syncedEvent?.homeTeam?.accentHex,
@@ -261,15 +339,35 @@ fun GamesScreen(
                         )
                     }
                 }
-                1 -> CricketSuperOverGame(
+                ArcadeGameId.CHESS -> ChessBoard(
+                    chessWins = highScores.chessWins,
+                    onWin = onRecordChessWin
+                )
+                ArcadeGameId.GAME_2048 -> Game2048Board(
+                    bestScore = highScores.best2048Score,
+                    onNewHighScore = onRecord2048
+                )
+                ArcadeGameId.SUDOKU -> SudokuBoard(
+                    totalWins = highScores.sudokuWins,
+                    onSolved = onRecordSudokuWin
+                )
+                ArcadeGameId.PUZZLE -> SlidingPuzzleBoard(
+                    bestMoves = highScores.bestPuzzleMoves,
+                    onSolved = onRecordPuzzleMoves
+                )
+                ArcadeGameId.SOLITAIRE -> SolitaireBoard(
+                    solitaireWins = highScores.solitaireWins,
+                    onWin = onRecordSolitaireWin
+                )
+                ArcadeGameId.CRICKET -> CricketSuperOverGame(
                     bestRuns = highScores.cricketBestRuns,
                     onFinishOver = onRecordCricket
                 )
-                2 -> PenaltyShootoutGame(
+                ArcadeGameId.PENALTIES -> PenaltyShootoutGame(
                     bestGoals = highScores.penaltyBestGoals,
                     onFinishShootout = onRecordPenalty
                 )
-                else -> ThreePointSwishGame(
+                ArcadeGameId.BASKETBALL -> ThreePointSwishGame(
                     bestScore = highScores.basketballBestScore,
                     onFinishRound = onRecordBasketball
                 )
@@ -284,15 +382,39 @@ fun GamesScreen(
                 color = pulseColors.cardSurface,
                 border = BorderStroke(1.dp, pulseColors.cardBorder)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    RecordStat("CRICKET BEST", "${highScores.cricketBestRuns}")
-                    RecordStat("PENALTIES BEST", "${highScores.penaltyBestGoals}/5")
-                    RecordStat("3-PT BEST", "${highScores.basketballBestScore}")
+                    Text(
+                        text = "YOUR ARCADE RECORDS",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        RecordStat("2048 BEST", "${highScores.best2048Score}")
+                        RecordStat("CHESS WINS", "${highScores.chessWins}")
+                        RecordStat("SUDOKU", "${highScores.sudokuWins}")
+                        RecordStat("SOLITAIRE", "${highScores.solitaireWins}")
+                    }
+                    HorizontalDivider(color = pulseColors.cardBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        RecordStat(
+                            "PUZZLE BEST",
+                            if (highScores.bestPuzzleMoves > 0) "${highScores.bestPuzzleMoves}m" else "--"
+                        )
+                        RecordStat("CRICKET", "${highScores.cricketBestRuns}")
+                        RecordStat("PENALTIES", "${highScores.penaltyBestGoals}/5")
+                        RecordStat("3-PT", "${highScores.basketballBestScore}")
+                    }
                 }
             }
         }
@@ -308,7 +430,7 @@ private fun RecordStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge.copy(
+            style = MaterialTheme.typography.titleMedium.copy(
                 fontFamily = ScoreMonoFontFamily,
                 fontWeight = FontWeight.Bold
             ),

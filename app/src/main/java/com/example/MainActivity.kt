@@ -447,7 +447,12 @@ private fun PulseNavHost(
                 onToggleDayNight = { viewModel.toggleDayNightMode(isDarkTheme) },
                 onRecordCricket = viewModel::recordCricketScore,
                 onRecordPenalty = viewModel::recordPenaltyScore,
-                onRecordBasketball = viewModel::recordBasketballScore
+                onRecordBasketball = viewModel::recordBasketballScore,
+                onRecord2048 = viewModel::record2048Score,
+                onRecordPuzzleMoves = viewModel::recordPuzzleMoves,
+                onRecordSudokuWin = viewModel::recordSudokuWin,
+                onRecordChessWin = viewModel::recordChessWin,
+                onRecordSolitaireWin = viewModel::recordSolitaireWin
             )
         }
 

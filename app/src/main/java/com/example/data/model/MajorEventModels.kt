@@ -224,6 +224,101 @@ object MajorEventsCatalog {
                 ImportantFact("Where It Is Held", "Australia & New Zealand", "Co-hosted across iconic venues like MCG, SCG, Eden Park & Basin Reserve."),
                 ImportantFact("Global Cricket Showcase", "20 Teams Across 4 Groups", "Maintains the exciting 20-nation global T20 format featuring associate and full-member nations.")
             )
+        ),
+        MajorSportsEvent(
+            id = "icc_wtc_2027",
+            title = "ICC World Test Championship Final 2027",
+            sport = "Cricket",
+            category = SportCategory.CRICKET,
+            editionNumber = "4th WTC Final (2025–2027 Cycle)",
+            hostLocation = "Lord's Cricket Ground, London, England",
+            datesLabel = "June 2027",
+            teamsScale = "Top 2 of 9 Test Nations • 5-Day Test",
+            defendingChampion = "2025 WTC Champions",
+            mostSuccessful = "New Zealand (2021), Australia (2023), South Africa (2025)",
+            firstEdition = "2021 at Southampton, England",
+            wikiArticleTitle = "2025–2027 ICC World Test Championship",
+            keyFacts = listOf(
+                ImportantFact("Edition Number Till Now", "4th ICC World Test Championship", "Launched in 2019 to crown the official Test cricket world champion every 2 years."),
+                ImportantFact("Where It Is Held", "England (Home of Cricket)", "Played as a one-off five-day Test with a reserve day to decide the Test Mace winner."),
+                ImportantFact("Points Percentage System", "Ranked by % of Possible Points", "Teams play 6 bilateral Test series (3 home, 3 away) and are ranked by PCT% so uneven series lengths stay fair.")
+            )
+        ),
+        MajorSportsEvent(
+            id = "the_ashes_2027",
+            title = "The Ashes 2027 (England vs Australia)",
+            sport = "Cricket",
+            category = SportCategory.CRICKET,
+            editionNumber = "75th Ashes Test Series",
+            hostLocation = "England (Lord's, Edgbaston, Headingley, Old Trafford, The Oval)",
+            datesLabel = "June – August 2027",
+            teamsScale = "England vs Australia • 5 Test Matches",
+            defendingChampion = "Australia (Holders)",
+            mostSuccessful = "Australia (34+ Series) • England (32 Series)",
+            firstEdition = "1882–83 in Australia",
+            wikiArticleTitle = "The Ashes",
+            keyFacts = listOf(
+                ImportantFact("Edition Number Till Now", "75th Ashes Series Since 1882", "Cricket's oldest and fiercest Test rivalry, contested roughly every two years between England and Australia."),
+                ImportantFact("Origin of the Name", "1882 Sporting Times Obituary", "Born after Australia beat England at The Oval in 1882; a satirical obituary declared English cricket cremated and its ashes taken to Australia."),
+                ImportantFact("Retaining the Urn Rule", "Drawn Series Goes to Holders", "If the 5-Test series ends in a draw (such as 2–2), the defending holders retain the Ashes urn.")
+            )
+        ),
+        MajorSportsEvent(
+            id = "icc_champions_trophy_2029",
+            title = "ICC Champions Trophy 2029",
+            sport = "Cricket",
+            category = SportCategory.CRICKET,
+            editionNumber = "10th ICC Champions Trophy",
+            hostLocation = "India (Premier International Venues)",
+            datesLabel = "October – November 2029",
+            teamsScale = "Top 8 Ranked ODI Nations • 15 Matches",
+            defendingChampion = "India (2025 Champions)",
+            mostSuccessful = "India (3 Titles) • Australia (2 Titles)",
+            firstEdition = "1998 in Bangladesh (ICC KnockOut)",
+            wikiArticleTitle = "2029 ICC Champions Trophy",
+            keyFacts = listOf(
+                ImportantFact("Edition Number Till Now", "10th Champions Trophy Edition", "Originally launched in 1998 as the ICC KnockOut Trophy before becoming the elite 8-team Champions Trophy."),
+                ImportantFact("Where It Is Held", "India", "Scheduled across India's flagship international stadiums with high-stakes group matches and knockouts."),
+                ImportantFact("Elite 8-Team Format", "Every Match Is Virtual Knockout", "Only the top 8 ODI teams qualify, making it one of the most competitive short-format 50-over tournaments.")
+            )
+        ),
+        MajorSportsEvent(
+            id = "la_2028_olympic_cricket",
+            title = "LA 2028 Olympic T20 Cricket",
+            sport = "Cricket",
+            category = SportCategory.CRICKET,
+            editionNumber = "2nd Olympic Cricket (First Since 1900)",
+            hostLocation = "Fairplex, Pomona (Greater Los Angeles), USA",
+            datesLabel = "July 2028",
+            teamsScale = "6 Men's & 6 Women's Teams • T20 Format",
+            defendingChampion = "Great Britain (Paris 1900 Gold)",
+            mostSuccessful = "Great Britain (1 Gold — 1900)",
+            firstEdition = "1900 Paris Summer Olympics",
+            wikiArticleTitle = "Cricket at the 2028 Summer Olympics",
+            keyFacts = listOf(
+                ImportantFact("128-Year Historic Return", "2nd Time in Olympic History", "Cricket last appeared at the 1900 Paris Olympics in a single 2-day match between Great Britain and France."),
+                ImportantFact("Where It Is Held", "Pomona, Greater Los Angeles", "Purpose-built Olympic cricket stadium at Fairplex hosting both Men's and Women's T20 medal tournaments."),
+                ImportantFact("Fast-Paced Medal Format", "20-Over T20 Olympic Showdown", "Compact 6-team tournaments per gender ensure every match carries Olympic medal drama.")
+            )
+        ),
+        MajorSportsEvent(
+            id = "womens_cricket_wpl_wc",
+            title = "Women's Premier League & ICC Women's Cups",
+            sport = "Cricket",
+            category = SportCategory.CRICKET,
+            editionNumber = "Annual WPL + ICC Women's Global Cycles",
+            hostLocation = "India (WPL) & Global ICC Hosts",
+            datesLabel = "2027 – 2028 Season Calendar",
+            teamsScale = "5 WPL Franchises • 10–12 Int'l Nations",
+            defendingChampion = "Australia (Most ICC Women's Titles)",
+            mostSuccessful = "Australia (7 ODI WC & 6 T20 WC Titles)",
+            firstEdition = "1973 Women's WC • 2023 Inaugural WPL",
+            wikiArticleTitle = "Women's Premier League (cricket)",
+            keyFacts = listOf(
+                ImportantFact("Older Than the Men's World Cup!", "First Women's Cricket WC in 1973", "The inaugural Women's Cricket World Cup was staged in England in 1973—two years BEFORE the first Men's World Cup in 1975."),
+                ImportantFact("WPL Franchise Boom", "Launched in 2023 in India", "Features Mumbai Indians, Royal Challengers Bengaluru, Delhi Capitals, Gujarat Giants & UP Warriorz."),
+                ImportantFact("Global Record Setters", "Australia's Historic Dynasty", "Australia Women hold the all-time cricket World Cup record with 13 combined ODI and T20 World Cup trophies.")
+            )
         )
     )
 }

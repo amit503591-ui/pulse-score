@@ -444,6 +444,36 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun record2048Score(score: Int) {
+        viewModelScope.launch {
+            preferencesRepo.record2048Score(score)
+        }
+    }
+
+    fun recordPuzzleMoves(moves: Int) {
+        viewModelScope.launch {
+            preferencesRepo.recordPuzzleMoves(moves)
+        }
+    }
+
+    fun recordSudokuWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementSudokuWins()
+        }
+    }
+
+    fun recordChessWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementChessWins()
+        }
+    }
+
+    fun recordSolitaireWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementSolitaireWins()
+        }
+    }
+
     fun selectPlayerCategory(category: SportCategory) {
         _uiState.update { it.copy(selectedPlayerCategory = category) }
     }

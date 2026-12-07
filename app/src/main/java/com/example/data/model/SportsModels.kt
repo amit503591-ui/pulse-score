@@ -42,6 +42,42 @@ enum class SportsLeague(
         category = SportCategory.CRICKET,
         defaultPinned = true
     ),
+    T20_INTERNATIONAL(
+        id = "t20i",
+        displayName = "T20 International",
+        shortLabel = "T20I",
+        sportPath = "cricket",
+        leaguePath = "8604",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
+    BBL_CRICKET(
+        id = "bbl",
+        displayName = "Big Bash League",
+        shortLabel = "BBL",
+        sportPath = "cricket",
+        leaguePath = "8044",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
+    TEST_CRICKET(
+        id = "test_cricket",
+        displayName = "Test Cricket & Ashes",
+        shortLabel = "Tests",
+        sportPath = "cricket",
+        leaguePath = "8038",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
+    WPL_CRICKET(
+        id = "wpl",
+        displayName = "Women's Cricket",
+        shortLabel = "WPL",
+        sportPath = "cricket",
+        leaguePath = "21206",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
     PREMIER_LEAGUE(
         id = "epl",
         displayName = "Premier League",
@@ -329,5 +365,10 @@ enum class DateFilterOption(val offsetDays: Int) {
 data class GameHighScores(
     val cricketBestRuns: Int = 0,
     val penaltyBestGoals: Int = 0,
-    val basketballBestScore: Int = 0
+    val basketballBestScore: Int = 0,
+    val best2048Score: Int = 0,
+    val bestPuzzleMoves: Int = 0,
+    val sudokuWins: Int = 0,
+    val chessWins: Int = 0,
+    val solitaireWins: Int = 0
 )

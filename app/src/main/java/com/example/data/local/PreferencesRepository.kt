@@ -64,6 +64,11 @@ class PreferencesRepository(private val context: Context) {
         val CRICKET_BEST = intPreferencesKey("game_cricket_best")
         val PENALTY_BEST = intPreferencesKey("game_penalty_best")
         val BASKETBALL_BEST = intPreferencesKey("game_basketball_best")
+        val BEST_2048 = intPreferencesKey("game_2048_best")
+        val BEST_PUZZLE_MOVES = intPreferencesKey("game_puzzle_best_moves")
+        val SUDOKU_WINS = intPreferencesKey("game_sudoku_wins")
+        val CHESS_WINS = intPreferencesKey("game_chess_wins")
+        val SOLITAIRE_WINS = intPreferencesKey("game_solitaire_wins")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.pulseDataStore.data.map { prefs ->
@@ -106,7 +111,12 @@ class PreferencesRepository(private val context: Context) {
             gameHighScores = GameHighScores(
                 cricketBestRuns = prefs[Keys.CRICKET_BEST] ?: 0,
                 penaltyBestGoals = prefs[Keys.PENALTY_BEST] ?: 0,
-                basketballBestScore = prefs[Keys.BASKETBALL_BEST] ?: 0
+                basketballBestScore = prefs[Keys.BASKETBALL_BEST] ?: 0,
+                best2048Score = prefs[Keys.BEST_2048] ?: 0,
+                bestPuzzleMoves = prefs[Keys.BEST_PUZZLE_MOVES] ?: 0,
+                sudokuWins = prefs[Keys.SUDOKU_WINS] ?: 0,
+                chessWins = prefs[Keys.CHESS_WINS] ?: 0,
+                solitaireWins = prefs[Keys.SOLITAIRE_WINS] ?: 0
             )
         )
     }
@@ -190,6 +200,39 @@ class PreferencesRepository(private val context: Context) {
         context.pulseDataStore.edit { prefs ->
             val current = prefs[Keys.BASKETBALL_BEST] ?: 0
             if (points > current) prefs[Keys.BASKETBALL_BEST] = points
+        }
+    }
+
+    suspend fun record2048Score(score: Int) {
+        context.pulseDataStore.edit { prefs ->
+            val current = prefs[Keys.BEST_2048] ?: 0
+            if (score > current) prefs[Keys.BEST_2048] = score
+        }
+    }
+
+    suspend fun recordPuzzleMoves(moves: Int) {
+        if (moves <= 0) return
+        context.pulseDataStore.edit { prefs ->
+            val current = prefs[Keys.BEST_PUZZLE_MOVES] ?: 0
+            if (current == 0 || moves < current) prefs[Keys.BEST_PUZZLE_MOVES] = moves
+        }
+    }
+
+    suspend fun incrementSudokuWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.SUDOKU_WINS] = (prefs[Keys.SUDOKU_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementChessWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.CHESS_WINS] = (prefs[Keys.CHESS_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementSolitaireWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.SOLITAIRE_WINS] = (prefs[Keys.SOLITAIRE_WINS] ?: 0) + 1
         }
     }
 }

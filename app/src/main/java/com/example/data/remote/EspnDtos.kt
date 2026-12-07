@@ -36,6 +36,21 @@ data class EspnScoreboardResponse(
     val events: List<EspnEventDto>? = null
 )
 
+data class EspnScorepanelResponse(
+    val scores: List<EspnScorepanelGroupDto>? = null
+)
+
+data class EspnScorepanelGroupDto(
+    val leagues: List<EspnScorepanelLeagueDto>? = null,
+    val events: List<EspnEventDto>? = null
+)
+
+data class EspnScorepanelLeagueDto(
+    @FlexibleString val id: String? = null,
+    val name: String? = null,
+    val abbreviation: String? = null
+)
+
 data class EspnEventDto(
     @FlexibleString val id: String? = null,
     val date: String? = null,
