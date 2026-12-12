@@ -149,6 +149,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
 
     private var pollingJob: Job? = null
+    private var scoresFetchJob: Job? = null
     private var detailPollingJob: Job? = null
     private var playerSearchJob: Job? = null
     private var playerProfileJob: Job? = null
@@ -226,6 +227,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 selectedCategory = category,
                 selectedLeague = null,
+                events = emptyList(),
                 isLoadingScores = true,
                 scoresError = null
             )
@@ -239,6 +241,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 selectedLeague = league,
                 selectedCategory = league?.category ?: it.selectedCategory,
+                events = emptyList(),
                 isLoadingScores = true,
                 scoresError = null
             )
@@ -251,6 +254,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 selectedDate = option,
+                events = emptyList(),
                 isLoadingScores = true,
                 scoresError = null
             )
@@ -263,7 +267,8 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshScores(silent: Boolean = false) {
-        viewModelScope.launch {
+        scoresFetchJob?.cancel()
+        scoresFetchJob = viewModelScope.launch {
             val current = _uiState.value
             if (!silent) {
                 _uiState.update {
@@ -369,8 +374,14 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
                     activeDetailEvent = detail.event
                     val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                         .format(java.util.Date())
-                    _uiState.update {
-                        it.copy(matchDetailState = MatchDetailUiState.Success(detail, timestamp))
+                    _uiState.update { state ->
+                        val updatedList = state.events.map { existing ->
+                            if (existing.id == detail.event.id) detail.event else existing
+                        }
+                        state.copy(
+                            events = updatedList,
+                            matchDetailState = MatchDetailUiState.Success(detail, timestamp)
+                        )
                     }
                 },
                 onFailure = { error ->

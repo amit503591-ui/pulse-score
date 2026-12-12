@@ -325,10 +325,11 @@ fun MatchScoreCard(
             // Card top strip: League badge + Status + Broadcast
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -341,7 +342,9 @@ fun MatchScoreCard(
                     Text(
                         text = event.league.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (!event.broadcast.isNullOrBlank()) {
                         Text(
@@ -372,12 +375,14 @@ fun MatchScoreCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = event.statusShortDetail,
+                                text = event.statusShortDetail.take(18),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = ScoreMonoFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = pulseColors.liveBadge
+                                color = pulseColors.liveBadge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             LivePulseBadge()
                         }
@@ -388,12 +393,14 @@ fun MatchScoreCard(
                             color = pulseColors.cardElevated
                         ) {
                             Text(
-                                text = event.statusShortDetail.ifBlank { "FINAL" },
+                                text = event.statusShortDetail.ifBlank { "FINAL" }.take(20),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = ScoreMonoFontFamily
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -409,7 +416,8 @@ fun MatchScoreCard(
                                     fontFamily = ScoreMonoFontFamily,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
                             )
                         }
                     }
@@ -434,9 +442,22 @@ fun MatchScoreCard(
                 isDimmed = event.state == MatchState.FINAL && !event.homeTeam.isWinner && event.awayTeam.isWinner
             )
 
-            // Optional venue or headline footer
-            val footerText = event.headlineNote ?: event.venueName
-            if (!footerText.isNullOrBlank()) {
+            // Optional cricket live match equation / series / venue footer
+            val statusFooter = if (
+                event.league.category == SportCategory.CRICKET &&
+                event.statusDetail.isNotBlank() &&
+                event.statusDetail != event.formattedStartTime &&
+                event.statusDetail != event.statusShortDetail
+            ) {
+                event.statusDetail
+            } else {
+                null
+            }
+            val footerText = listOfNotNull(statusFooter, event.headlineNote ?: event.venueName)
+                .distinct()
+                .joinToString(" • ")
+                .takeIf { it.isNotBlank() }
+            if (footerText != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -448,8 +469,12 @@ fun MatchScoreCard(
                 Text(
                     text = footerText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    color = if (isLive && statusFooter != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -511,7 +536,11 @@ private fun TeamScoreRow(
         }
 
         if (showScore) {
-            if (team.lineScores.isNotEmpty() && team.lineScores.size <= 5) {
+            val isCricketFormattedScore = team.score.contains("/") ||
+                team.score.contains("(") ||
+                team.score.contains("&") ||
+                team.score.length > 5
+            if (!isCricketFormattedScore && team.lineScores.isNotEmpty() && team.lineScores.size <= 5) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(end = 12.dp)
@@ -528,18 +557,30 @@ private fun TeamScoreRow(
                 }
             }
 
+            val scoreFontSize = when {
+                team.score.length > 14 -> 13.sp
+                team.score.length > 8 -> 15.sp
+                team.score.length > 5 -> 17.sp
+                else -> 22.sp
+            }
+
             Text(
                 text = team.score,
+                modifier = Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = ScoreMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp
+                    fontSize = scoreFontSize,
+                    lineHeight = scoreFontSize * 1.2f
                 ),
                 color = if (team.isWinner) {
                     pulseColors.winHighlight
                 } else {
                     MaterialTheme.colorScheme.onSurface
-                }
+                },
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         } else {
             Text(

@@ -7,10 +7,12 @@ import com.example.data.model.FeaturedAthletesCatalog
 import com.example.data.model.FeaturedTeamsCatalog
 import com.example.data.model.MajorEventsCatalog
 import com.example.data.model.MatchPlayItem
+import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
 import com.example.data.model.SportsLeague
 import com.example.data.model.TeamMatchOutcome
 import com.example.data.model.TeamRecentMatch
+import com.example.data.remote.CricketJsonParser
 import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.TeamRepository
@@ -27,9 +29,14 @@ import com.example.games.SlidingPuzzleEngine
 import com.example.games.SolitaireEngine
 import com.example.games.SudokuDifficulty
 import com.example.games.SudokuEngine
+import com.example.ui.components.CricketFieldPreset
+import com.example.ui.components.FieldPlayerRole
 import com.example.ui.components.LivePlayAction
+import com.example.ui.components.buildTacticalPlayers2D
 import com.example.ui.components.classifyPlayAction
+import com.example.ui.components.findTouchedPlayer2D
 import com.example.ui.components.parseTeamAccentColor
+import com.example.ui.components.resolveCricketShotTarget
 import com.example.ui.theme.PulseWidthClass
 import com.example.ui.theme.gridColumnsFor
 import com.example.ui.theme.widthClassFor
@@ -285,5 +292,155 @@ class ExampleUnitTest {
         val blackSeven = PlayingCard(CardSuit.CLUBS, 7, faceUp = true)
         assertTrue(SolitaireEngine.canPlaceOnTableau(redSix, listOf(blackSeven)))
         assertFalse(SolitaireEngine.canPlaceOnTableau(blackSeven, listOf(redSix)))
+    }
+
+    @Test
+    fun cricketJsonParserHandlesPolymorphicHeaderAndScorepanelPayloads() {
+        val headerJson = """
+            {
+              "sports": [
+                {
+                  "leagues": [
+                    {
+                      "id": "1448335",
+                      "name": "India vs Australia T20I Series",
+                      "events": [
+                        {
+                          "id": "1448341",
+                          "name": "India vs Australia, 3rd T20I",
+                          "shortName": "IND vs AUS",
+                          "date": "2026-12-12T13:30:00Z",
+                          "status": "in",
+                          "summary": "IND need 18 runs in 12 balls",
+                          "fullStatus": {
+                            "type": {
+                              "state": "in",
+                              "completed": false,
+                              "shortDetail": "IND 172/4 (18.0 ov)"
+                            }
+                          },
+                          "competitors": [
+                            {
+                              "id": "6",
+                              "homeAway": "home",
+                              "displayName": "India",
+                              "abbreviation": "IND",
+                              "score": "172/4 (18.0 ov)",
+                              "winner": false
+                            },
+                            {
+                              "id": "2",
+                              "homeAway": "away",
+                              "displayName": "Australia",
+                              "abbreviation": "AUS",
+                              "score": "189/7 (20 ov)",
+                              "winner": false
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val events = CricketJsonParser.parseScoreboardJson(
+            rawJson = headerJson,
+            leagueResolver = { SportsLeague.T20_INTERNATIONAL },
+            formatStartTime = { "7:00 PM" }
+        )
+
+        assertEquals(1, events.size)
+        val liveMatch = events.first()
+        assertEquals("1448341", liveMatch.id)
+        assertEquals("1448335", liveMatch.rawLeaguePath)
+        assertEquals(MatchState.LIVE, liveMatch.state)
+        assertEquals("172/4 (18.0 ov)", liveMatch.homeTeam.score)
+        assertEquals("189/7 (20 ov)", liveMatch.awayTeam.score)
+        assertEquals("IND need 18 runs in 12 balls", liveMatch.statusDetail)
+
+        val summaryJson = """
+            {
+              "matchNote": "India need 12 runs from 10 balls",
+              "innings": [
+                { "runs": 189, "wickets": 7, "overs": "20.0", "runRate": "9.45", "extras": 8 },
+                { "runs": 178, "wickets": 4, "overs": "18.2", "runRate": "9.70", "extras": 6 }
+              ],
+              "commentary": [
+                {
+                  "id": "ball_1",
+                  "over": { "overs": "18.2" },
+                  "text": "SIX! Slog-swept high over deep midwicket!",
+                  "isSix": true,
+                  "shortScore": "178/4"
+                }
+              ],
+              "matchcards": [
+                {
+                  "headline": "Top Batter",
+                  "playerDetails": [
+                    { "playerName": "Suryakumar Yadav", "runs": "74", "ballsFaced": "41", "teamAbbreviation": "IND" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val summary = CricketJsonParser.parseCricketSummaryJson(
+            rawJson = summaryJson,
+            fallbackEvent = liveMatch,
+            formatStartTime = { "7:00 PM" }
+        )
+        assertNotNull(summary)
+        assertEquals("India need 12 runs from 10 balls", summary!!.event.statusDetail)
+        assertTrue(summary.teamStats.size >= 4)
+        assertEquals(1, summary.keyPlays.size)
+        assertTrue(summary.keyPlays.first().isScoringPlay)
+        assertEquals("Suryakumar Yadav", summary.leaders.first().playerName)
+        assertEquals("74 (41)", summary.leaders.first().statLine)
+    }
+
+    @Test
+    fun tactical2DCricketFieldPlacesAllPlayersSupportsTouchLookupAndShots() {
+        val cricketPlayers = buildTacticalPlayers2D(
+            category = SportCategory.CRICKET,
+            awayAbbr = "AUS",
+            homeAbbr = "IND",
+            awayLineup = listOf("Pat Cummins", "Alex Carey", "Steve Smith", "Glenn Maxwell"),
+            homeLineup = listOf("Virat Kohli", "Rohit Sharma"),
+            leaders = emptyList(),
+            keyPlays = emptyList(),
+            cricketPreset = CricketFieldPreset.POWERPLAY,
+            homeBatting = true
+        )
+
+        // 11 fielding positions (Bowler + WK + 9 fielders) + 2 batters = 13 active players on oval
+        assertEquals(13, cricketPlayers.size)
+        val striker = cricketPlayers.first { it.role == FieldPlayerRole.BATTER_STRIKER }
+        assertEquals("Virat Kohli", striker.playerName)
+        assertTrue(striker.isRealName)
+
+        val bowler = cricketPlayers.first { it.role == FieldPlayerRole.BOWLER }
+        assertEquals("Pat Cummins", bowler.playerName)
+
+        // Touching the striker's exact 2D spot returns Virat Kohli
+        val touched = findTouchedPlayer2D(striker.x, striker.y, cricketPlayers)
+        assertNotNull(touched)
+        assertEquals("Virat Kohli", touched!!.playerName)
+        assertEquals("Striker (Batting)", touched.positionLabel)
+
+        // Four vs Six classification and shot trajectory distance check
+        val fourPlay = MatchPlayItem("f1", "12.3", "1st", "Kohli drives through extra cover for FOUR!", "112/1", true)
+        assertEquals(LivePlayAction.BOUNDARY_FOUR, classifyPlayAction(fourPlay, SportCategory.CRICKET))
+
+        val sixTarget = resolveCricketShotTarget("Smashed over deep mid-wicket for SIX!", isSix = true, isFour = false, fallbackIndex = 0)
+        val fourTarget = resolveCricketShotTarget("Driven through extra cover for FOUR!", isSix = false, isFour = true, fallbackIndex = 0)
+        assertEquals("Deep Mid-Wicket", sixTarget.zoneName)
+        assertEquals("Extra Cover", fourTarget.zoneName)
+        val sixDist = kotlin.math.hypot(sixTarget.endX - 0.50f, sixTarget.endY - 0.50f)
+        val fourDist = kotlin.math.hypot(fourTarget.endX - 0.50f, fourTarget.endY - 0.50f)
+        assertTrue(sixDist > fourDist)
     }
 }

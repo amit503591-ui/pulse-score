@@ -3,6 +3,7 @@ package com.example.data.remote
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -28,6 +29,11 @@ interface EspnApiService {
         @Query("limit") limit: Int = 25
     ): EspnNewsResponse
 
+    @GET("apis/site/v2/sports/cricket/news")
+    suspend fun getGlobalCricketNews(
+        @Query("limit") limit: Int = 25
+    ): EspnNewsResponse
+
     @GET("apis/site/v2/sports/{sport}/{league}/summary")
     suspend fun getMatchSummary(
         @Path("sport") sport: String,
@@ -37,6 +43,53 @@ interface EspnApiService {
 
     @GET("apis/site/v2/sports/cricket/scorepanel")
     suspend fun getCricketScorepanel(): EspnScorepanelResponse
+
+    @GET("https://site.web.api.espn.com/apis/v2/scoreboard/header")
+    suspend fun getCricketWebHeaderRaw(
+        @Query("sport") sport: String = "cricket",
+        @Query("region") region: String = "in",
+        @Query("lang") lang: String = "en",
+        @Query("contentorigin") contentOrigin: String = "espn",
+        @Query("dates") dates: String? = null
+    ): ResponseBody
+
+    @GET("apis/personalized/v2/scoreboard/header")
+    suspend fun getCricketPersonalizedHeaderRaw(
+        @Query("sport") sport: String = "cricket",
+        @Query("region") region: String = "in",
+        @Query("lang") lang: String = "en",
+        @Query("dates") dates: String? = null
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/cricket/scorepanel")
+    suspend fun getCricketScorepanelRaw(
+        @Query("lang") lang: String = "en",
+        @Query("region") region: String = "in"
+    ): ResponseBody
+
+    @GET("https://site.web.api.espn.com/apis/site/v2/sports/cricket/scorepanel")
+    suspend fun getCricketWebScorepanelRaw(
+        @Query("contentorigin") contentOrigin: String = "espn",
+        @Query("lang") lang: String = "en",
+        @Query("region") region: String = "in"
+    ): ResponseBody
+
+    @GET("https://site.web.api.espn.com/apis/site/v2/sports/cricket/{seriesId}/summary")
+    suspend fun getCricketWebSummaryRaw(
+        @Path("seriesId") seriesId: String,
+        @Query("event") eventId: String,
+        @Query("contentorigin") contentOrigin: String = "espn",
+        @Query("lang") lang: String = "en",
+        @Query("region") region: String = "in"
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/cricket/{seriesId}/summary")
+    suspend fun getCricketSiteSummaryRaw(
+        @Path("seriesId") seriesId: String,
+        @Query("event") eventId: String,
+        @Query("lang") lang: String = "en",
+        @Query("region") region: String = "in"
+    ): ResponseBody
 
     companion object {
         const val BASE_URL = "https://site.api.espn.com/"

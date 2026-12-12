@@ -763,15 +763,42 @@ private fun StadiumHeroCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(horizontal = 8.dp)
                         ) {
-                            Text(
-                                text = "${featuredLive.awayTeam.score} - ${featuredLive.homeTeam.score}",
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontFamily = ScoreMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 30.sp
-                                ),
-                                color = Color.White
-                            )
+                            val isWideScore = featuredLive.awayTeam.score.length > 5 ||
+                                featuredLive.homeTeam.score.length > 5
+                            if (isWideScore) {
+                                Text(
+                                    text = "${featuredLive.awayTeam.abbreviation} ${featuredLive.awayTeam.score}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${featuredLive.homeTeam.abbreviation} ${featuredLive.homeTeam.score}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = "${featuredLive.awayTeam.score} - ${featuredLive.homeTeam.score}",
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 30.sp
+                                    ),
+                                    color = Color.White
+                                )
+                            }
                             Text(
                                 text = "TAP FOR LIVE STATS",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),

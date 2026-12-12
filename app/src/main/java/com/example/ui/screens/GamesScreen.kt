@@ -67,7 +67,7 @@ import com.example.ui.theme.ScoreMonoFontFamily
 private enum class ArcadeFilter(val label: String) {
     ALL("All Games"),
     CLASSICS_2D("2D Classics"),
-    SPORTS_3D("Sports & 3D")
+    SPORTS_3D("Sports & Live")
 }
 
 private enum class ArcadeGameId(
@@ -77,7 +77,7 @@ private enum class ArcadeGameId(
     val testTag: String,
     val isClassic2D: Boolean
 ) {
-    MINION_3D("3D Minion", "Live Match 3D", Icons.Rounded.AutoAwesome, "game_tab_minion3d", false),
+    MINION_3D("2D Field", "Live Tactical", Icons.Rounded.AutoAwesome, "game_tab_minion3d", false),
     CHESS("Chess", "vs AI & 2P", Icons.Rounded.Casino, "game_tab_chess", true),
     GAME_2048("2048", "Merge Tiles", Icons.Rounded.Grid4x4, "game_tab_2048", true),
     SUDOKU("Sudoku", "9×9 Logic", Icons.Rounded.GridOn, "game_tab_sudoku", true),
@@ -163,7 +163,7 @@ fun GamesScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "CHESS • 2048 • SUDOKU • PUZZLE • SOLITAIRE • 3D LIVE",
+                            text = "CHESS • 2048 • SUDOKU • PUZZLE • SOLITAIRE • 2D FIELD",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -321,14 +321,14 @@ fun GamesScreen(
                         }
 
                         Minion3DArena(
-                            awayAbbr = syncedEvent?.awayTeam?.abbreviation ?: "BLU",
-                            homeAbbr = syncedEvent?.homeTeam?.abbreviation ?: "GRN",
+                            awayAbbr = syncedEvent?.awayTeam?.abbreviation ?: "AUS",
+                            homeAbbr = syncedEvent?.homeTeam?.abbreviation ?: "IND",
                             awayScoreText = syncedEvent?.awayTeam?.score ?: arcadeAwayScore.toString(),
                             homeScoreText = syncedEvent?.homeTeam?.score ?: arcadeHomeScore.toString(),
-                            sportCategory = syncedEvent?.league?.category ?: SportCategory.SOCCER,
+                            sportCategory = syncedEvent?.league?.category ?: SportCategory.CRICKET,
                             venueWeather = null,
                             matchState = syncedEvent?.state ?: MatchState.LIVE,
-                            statusClock = syncedEvent?.statusShortDetail ?: "LIVE ARCADE",
+                            statusClock = syncedEvent?.statusShortDetail ?: "LIVE 2D FIELD",
                             awayColorHex = syncedEvent?.awayTeam?.accentHex,
                             homeColorHex = syncedEvent?.homeTeam?.accentHex,
                             latestPlayText = syncedEvent?.statusDetail,

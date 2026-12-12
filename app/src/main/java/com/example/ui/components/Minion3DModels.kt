@@ -1,22 +1,18 @@
 package com.example.ui.components
 
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.SportCategory
-import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 enum class LivePlayAction {
     OPEN_PLAY_RALLY,
     GOAL_OR_SCORE,
+    BOUNDARY_FOUR,
     BIG_SIX_OR_HOMERUN,
     WICKET_OR_SAVE,
     THREE_POINT_OR_DUNK,
@@ -25,25 +21,48 @@ enum class LivePlayAction {
     FULL_TIME_CELEBRATION
 }
 
-data class MinionPlayer3D(
+enum class CricketFieldPreset(val label: String) {
+    POWERPLAY("Powerplay"),
+    ATTACKING("Attacking"),
+    DEATH_OVERS("Death Overs")
+}
+
+enum class FieldPlayerRole {
+    BATTER_STRIKER,
+    BATTER_NON_STRIKER,
+    BOWLER,
+    WICKETKEEPER,
+    FIELDER,
+    GOALKEEPER,
+    OUTFIELD
+}
+
+data class TacticalPlayer2D(
     val id: Int,
     val isHome: Boolean,
-    val isOneEye: Boolean,
-    val role: MinionRole,
-    var x: Float,      // -1f..1f
-    var y: Float,      // height above ground (0f = standing)
-    var z: Float,      // 0.12f (near) .. 0.90f (far)
+    val playerName: String,
+    val isRealName: Boolean,
+    val positionLabel: String,
+    val shortTag: String,
+    val jerseyNumber: Int,
+    val role: FieldPlayerRole,
+    val x: Float,       // 0f..1f normalized field width
+    val y: Float,       // 0f..1f normalized field height
     val baseX: Float,
-    val baseZ: Float,
-    var vy: Float = 0f,
-    var phase: Float = 0f,
-    var diveOffsetX: Float = 0f,
-    var hasBat: Boolean = false
+    val baseY: Float,
+    val phase: Float = 0f,
+    val statLine: String? = null
 )
 
-enum class MinionRole {
-    STRIKER, MIDFIELDER, KEEPER_OR_BATTER
-}
+data class ShotTrail2D(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val color: Color,
+    val badge: String,
+    val isLofted: Boolean
+)
 
 data class Confetti3D(
     var x: Float,
@@ -58,6 +77,12 @@ data class WeatherParticle(
     var x: Float,
     var y: Float,
     val speed: Float
+)
+
+data class CricketShotTarget(
+    val endX: Float,
+    val endY: Float,
+    val zoneName: String
 )
 
 fun parseTeamAccentColor(hex: String?, fallback: Color): Color {
@@ -79,403 +104,417 @@ fun classifyPlayAction(play: MatchPlayItem, category: SportCategory): LivePlayAc
     return when {
         text.contains("six") || text.contains("6 runs") || text.contains("home run") || text.contains("homer") ->
             LivePlayAction.BIG_SIX_OR_HOMERUN
-        text.contains("wicket") || text.contains("bowled") || text.contains("caught") ||
+        text.contains("wicket") || text.contains("bowled") || text.contains("caught") || text.contains("lbw") ||
+            text.contains("stumped") || text.contains("run out") ||
             text.contains("save") || text.contains("blocked") || text.contains("interception") || text.contains("strikeout") ->
             LivePlayAction.WICKET_OR_SAVE
+        text.contains("four") || text.contains("4 runs") || text.contains("boundary") ->
+            LivePlayAction.BOUNDARY_FOUR
         text.contains("three point") || text.contains("3-pt") || text.contains("3pt") || text.contains("dunk") || text.contains("alley oop") ->
             LivePlayAction.THREE_POINT_OR_DUNK
         text.contains("penalty") || text.contains("free kick") || text.contains("corner") || text.contains("free throw") ->
             LivePlayAction.SET_PIECE_SHOT
-        play.isScoringPlay || text.contains("goal") || text.contains("touchdown") || text.contains("four") || text.contains("scores") ->
+        play.isScoringPlay || text.contains("goal") || text.contains("touchdown") || text.contains("scores") ->
             LivePlayAction.GOAL_OR_SCORE
         else -> when (category) {
-            SportCategory.CRICKET -> LivePlayAction.BIG_SIX_OR_HOMERUN
+            SportCategory.CRICKET -> LivePlayAction.OPEN_PLAY_RALLY
             SportCategory.BASKETBALL -> LivePlayAction.THREE_POINT_OR_DUNK
             else -> LivePlayAction.OPEN_PLAY_RALLY
         }
     }
 }
 
-fun DrawScope.drawSport3DField(
-    w: Float,
-    h: Float,
-    horizonY: Float,
-    category: SportCategory
-) {
-    val turfGradient = when (category) {
-        SportCategory.BASKETBALL -> listOf(Color(0xFF7B4C24), Color(0xFFA96E38), Color(0xFF845228))
-        SportCategory.HOCKEY -> listOf(Color(0xFFB8D9F2), Color(0xFFE3F2FD), Color(0xFFCDE6FA))
-        SportCategory.TENNIS -> listOf(Color(0xFF1A4F8B), Color(0xFF2563EB), Color(0xFF1D4ED8))
-        SportCategory.BASEBALL -> listOf(Color(0xFF14532D), Color(0xFF166534), Color(0xFF14532D))
-        else -> listOf(Color(0xFF0B4627), Color(0xFF167340), Color(0xFF0E5830))
-    }
-
-    drawRect(
-        brush = Brush.verticalGradient(colors = turfGradient, startY = horizonY, endY = h),
-        topLeft = Offset(0f, horizonY),
-        size = Size(w, h - horizonY)
-    )
-
-    val lineColor = if (category == SportCategory.HOCKEY) Color(0x44DC2626) else Color(0x2EFFFFFF)
-    val vanishingX = w * 0.5f
-
-    // Perspective vertical stripes converging to vanishing point
-    for (s in -7..7) {
-        val bottomX = vanishingX + s * (w * 0.14f)
-        val topX = vanishingX + s * (w * 0.044f)
-        drawLine(
-            color = lineColor,
-            start = Offset(topX, horizonY),
-            end = Offset(bottomX, h),
-            strokeWidth = 2f
-        )
-    }
-
-    // Perspective horizontal yard / pitch lines
-    for (row in 1..5) {
-        val t = row / 5f
-        val y = horizonY + (h - horizonY) * (t * t)
-        drawLine(
-            color = lineColor,
-            start = Offset(0f, y),
-            end = Offset(w, y),
-            strokeWidth = if (category == SportCategory.AMERICAN_FOOTBALL) 2.5f else 1.8f
-        )
-    }
-
-    // Sport-specific 3D pitch overlay (Cricket strip / Basketball painted key / Soccer penalty box)
-    when (category) {
-        SportCategory.CRICKET -> {
-            val pitchPath = Path().apply {
-                moveTo(w * 0.45f, horizonY + 8f)
-                lineTo(w * 0.55f, horizonY + 8f)
-                lineTo(w * 0.65f, h - 6f)
-                lineTo(w * 0.35f, h - 6f)
-                close()
+/**
+ * Extracts real player names mentioned in live commentary (e.g., "Bumrah to Head, FOUR").
+ */
+fun extractMentionedPlayersFromPlays(keyPlays: List<MatchPlayItem>): List<String> {
+    val found = linkedSetOf<String>()
+    val regex = Regex("""\b([A-Z][a-z]{2,15}(?:\s+[A-Z][a-z]{2,15})?)\s+(?:to|drives|smashes|hits|pulls|cuts|bowls|catches|scores|shoots|passes)\b""")
+    keyPlays.take(15).forEach { play ->
+        regex.findAll(play.text).forEach { match ->
+            val candidate = match.groupValues[1].trim()
+            if (candidate.lowercase() !in setOf("the", "and", "over", "ball", "wide", "full", "short", "good", "match", "india", "australia", "england")) {
+                found.add(candidate)
             }
-            drawPath(pitchPath, color = Color(0xFFD6B485))
-            // Batting & bowling crease lines
-            drawLine(
-                color = Color.White,
-                start = Offset(w * 0.37f, h * 0.85f),
-                end = Offset(w * 0.63f, h * 0.85f),
-                strokeWidth = 3f
+        }
+    }
+    return found.toList()
+}
+
+/**
+ * Maps real cricket shot commentary to an authentic 2D angle & distance on the oval.
+ * Striker stands at bottom of the central pitch (0.50, 0.59); bowler runs from top (0.50, 0.36).
+ * Off-side for a right-handed batter is LEFT (x < 0.50); Leg-side is RIGHT (x > 0.50).
+ */
+fun resolveCricketShotTarget(
+    commentary: String,
+    isSix: Boolean,
+    isFour: Boolean,
+    fallbackIndex: Int
+): CricketShotTarget {
+    val lower = commentary.lowercase()
+    val (angleDeg, zoneName) = when {
+        lower.contains("third man") || lower.contains("slip") || lower.contains("edge") -> 225f to "Third Man"
+        lower.contains("point") || lower.contains("cut") || lower.contains("gully") -> 185f to "Backward Point"
+        lower.contains("extra cover") || lower.contains("cover") || lower.contains("drive") -> 152f to "Extra Cover"
+        lower.contains("long-off") || lower.contains("long off") || lower.contains("mid-off") -> 115f to "Long-Off"
+        lower.contains("straight") || lower.contains("sightscreen") -> 90f to "Straight Down Ground"
+        lower.contains("long-on") || lower.contains("long on") || lower.contains("mid-on") -> 65f to "Long-On"
+        lower.contains("midwicket") || lower.contains("mid-wicket") || lower.contains("cow corner") || lower.contains("slog") -> 32f to "Deep Mid-Wicket"
+        lower.contains("square leg") || lower.contains("pull") || lower.contains("hook") -> 355f to "Deep Square Leg"
+        lower.contains("fine leg") || lower.contains("scoop") || lower.contains("ramp") || lower.contains("sweep") -> 318f to "Fine Leg"
+        else -> {
+            val presets = listOf(
+                152f to "Extra Cover",
+                32f to "Deep Mid-Wicket",
+                65f to "Long-On",
+                185f to "Deep Point",
+                115f to "Long-Off",
+                355f to "Square Leg",
+                318f to "Fine Leg",
+                225f to "Third Man"
             )
-            // Far & near stumps
-            for (dx in listOf(-10f, 0f, 10f)) {
-                drawLine(
-                    color = Color(0xFFFFD54F),
-                    start = Offset(w * 0.5f + dx, horizonY + 12f),
-                    end = Offset(w * 0.5f + dx, horizonY - 16f),
-                    strokeWidth = 3.8f,
-                    cap = StrokeCap.Round
+            presets[fallbackIndex % presets.size]
+        }
+    }
+
+    val radius = when {
+        isSix -> 0.455f     // Clears the 0.405 boundary rope cleanly!
+        isFour -> 0.402f    // Reaches the white boundary rope
+        else -> 0.255f      // Inside/just past the 30-yard inner circle for 1-2 runs
+    }
+
+    val rad = Math.toRadians(angleDeg.toDouble())
+    val endX = (0.50f + (cos(rad) * radius).toFloat()).coerceIn(0.05f, 0.95f)
+    val endY = (0.50f - (sin(rad) * radius * 0.94f).toFloat()).coerceIn(0.05f, 0.95f)
+    return CricketShotTarget(endX = endX, endY = endY, zoneName = zoneName)
+}
+
+/**
+ * Returns authentic 2D coordinates (x, y) and position names for all 11 Cricket fielders
+ * for each tactical field preset (Powerplay, Attacking, Death Overs).
+ */
+fun cricketFieldingCoordinates(preset: CricketFieldPreset): List<Triple<String, String, Offset>> {
+    return when (preset) {
+        CricketFieldPreset.POWERPLAY -> listOf(
+            Triple("Bowler", "BWL", Offset(0.50f, 0.34f)),
+            Triple("Wicketkeeper", "WK", Offset(0.50f, 0.67f)),
+            Triple("1st Slip", "SLIP", Offset(0.42f, 0.66f)),
+            Triple("Point", "PNT", Offset(0.28f, 0.56f)),
+            Triple("Cover", "CVR", Offset(0.29f, 0.43f)),
+            Triple("Mid-Off", "M-OFF", Offset(0.40f, 0.33f)),
+            Triple("Mid-On", "M-ON", Offset(0.60f, 0.33f)),
+            Triple("Mid-Wicket", "M-WKT", Offset(0.71f, 0.44f)),
+            Triple("Square Leg", "SQ-LG", Offset(0.72f, 0.58f)),
+            Triple("Fine Leg (Deep)", "FN-LG", Offset(0.76f, 0.78f)),
+            Triple("Third Man (Deep)", "3RD", Offset(0.24f, 0.78f))
+        )
+
+        CricketFieldPreset.ATTACKING -> listOf(
+            Triple("Bowler", "BWL", Offset(0.50f, 0.34f)),
+            Triple("Wicketkeeper", "WK", Offset(0.50f, 0.66f)),
+            Triple("1st Slip", "SLP1", Offset(0.43f, 0.66f)),
+            Triple("2nd Slip", "SLP2", Offset(0.37f, 0.64f)),
+            Triple("Gully", "GLY", Offset(0.31f, 0.60f)),
+            Triple("Cover Point", "CVR", Offset(0.27f, 0.47f)),
+            Triple("Mid-Off", "M-OFF", Offset(0.39f, 0.34f)),
+            Triple("Mid-On", "M-ON", Offset(0.61f, 0.34f)),
+            Triple("Short Mid-Wicket", "SMW", Offset(0.67f, 0.48f)),
+            Triple("Short Leg", "SH-LG", Offset(0.58f, 0.60f)),
+            Triple("Deep Fine Leg", "FN-LG", Offset(0.76f, 0.77f))
+        )
+
+        CricketFieldPreset.DEATH_OVERS -> listOf(
+            Triple("Bowler", "BWL", Offset(0.50f, 0.34f)),
+            Triple("Wicketkeeper", "WK", Offset(0.50f, 0.67f)),
+            Triple("Deep Point", "D-PNT", Offset(0.14f, 0.56f)),
+            Triple("Deep Extra Cover", "D-CVR", Offset(0.18f, 0.34f)),
+            Triple("Long-Off", "L-OFF", Offset(0.34f, 0.14f)),
+            Triple("Long-On", "L-ON", Offset(0.66f, 0.14f)),
+            Triple("Deep Mid-Wicket", "D-MW", Offset(0.84f, 0.36f)),
+            Triple("Deep Square Leg", "D-SQL", Offset(0.86f, 0.57f)),
+            Triple("Short Third Man", "3RD", Offset(0.36f, 0.72f)),
+            Triple("Short Fine Leg", "S-FL", Offset(0.65f, 0.71f)),
+            Triple("Cover Ring", "CVR", Offset(0.33f, 0.46f))
+        )
+    }
+}
+
+/**
+ * Builds the full 2D tactical squad with real match player names (when available from lineups,
+ * leaders, or live commentary) and authentic sport positions.
+ */
+fun buildTacticalPlayers2D(
+    category: SportCategory,
+    awayAbbr: String,
+    homeAbbr: String,
+    awayLineup: List<String>,
+    homeLineup: List<String>,
+    leaders: List<MatchLeaderItem>,
+    keyPlays: List<MatchPlayItem>,
+    cricketPreset: CricketFieldPreset = CricketFieldPreset.POWERPLAY,
+    homeBatting: Boolean = true
+): List<TacticalPlayer2D> {
+    val leaderStats = leaders.associateBy { it.playerName.lowercase() }
+    val commentaryNames = extractMentionedPlayersFromPlays(keyPlays)
+
+    val awayRealNames = (
+        awayLineup +
+            leaders.filter { it.teamAbbreviation.equals(awayAbbr, ignoreCase = true) }.map { it.playerName } +
+            commentaryNames.filterIndexed { idx, _ -> idx % 2 == 1 }
+        ).distinct()
+
+    val homeRealNames = (
+        homeLineup +
+            leaders.filter { it.teamAbbreviation.equals(homeAbbr, ignoreCase = true) }.map { it.playerName } +
+            commentaryNames.filterIndexed { idx, _ -> idx % 2 == 0 }
+        ).distinct()
+
+    fun resolveName(isHome: Boolean, slotIndex: Int, fallbackPos: String): Pair<String, Boolean> {
+        val pool = if (isHome) homeRealNames else awayRealNames
+        val teamTag = if (isHome) homeAbbr else awayAbbr
+        return if (slotIndex < pool.size) {
+            pool[slotIndex] to true
+        } else {
+            "$teamTag $fallbackPos" to false
+        }
+    }
+
+    fun statFor(name: String): String? = leaderStats[name.lowercase()]?.let { "${it.category}: ${it.statLine}" }
+
+    return when (category) {
+        SportCategory.CRICKET -> {
+            val fieldingIsHome = !homeBatting
+            val battingIsHome = homeBatting
+            val fieldSpots = cricketFieldingCoordinates(cricketPreset)
+            val list = mutableListOf<TacticalPlayer2D>()
+
+            fieldSpots.forEachIndexed { idx, (posName, shortTag, coord) ->
+                val role = when (idx) {
+                    0 -> FieldPlayerRole.BOWLER
+                    1 -> FieldPlayerRole.WICKETKEEPER
+                    else -> FieldPlayerRole.FIELDER
+                }
+                val (name, isReal) = resolveName(fieldingIsHome, idx, posName)
+                list.add(
+                    TacticalPlayer2D(
+                        id = idx,
+                        isHome = fieldingIsHome,
+                        playerName = name,
+                        isRealName = isReal,
+                        positionLabel = posName,
+                        shortTag = shortTag,
+                        jerseyNumber = idx + 1,
+                        role = role,
+                        x = coord.x,
+                        y = coord.y,
+                        baseX = coord.x,
+                        baseY = coord.y,
+                        phase = idx * 0.55f,
+                        statLine = statFor(name)
+                    )
                 )
             }
+
+            // 2 Batters on the 22-yard pitch
+            val (strikerName, strikerReal) = resolveName(battingIsHome, 0, "Striker")
+            val (nonStrikerName, nonStrikerReal) = resolveName(battingIsHome, 1, "Non-Striker")
+            list.add(
+                TacticalPlayer2D(
+                    id = 11,
+                    isHome = battingIsHome,
+                    playerName = strikerName,
+                    isRealName = strikerReal,
+                    positionLabel = "Striker (Batting)",
+                    shortTag = "BAT1",
+                    jerseyNumber = 18,
+                    role = FieldPlayerRole.BATTER_STRIKER,
+                    x = 0.50f,
+                    y = 0.595f,
+                    baseX = 0.50f,
+                    baseY = 0.595f,
+                    phase = 1.2f,
+                    statLine = statFor(strikerName)
+                )
+            )
+            list.add(
+                TacticalPlayer2D(
+                    id = 12,
+                    isHome = battingIsHome,
+                    playerName = nonStrikerName,
+                    isRealName = nonStrikerReal,
+                    positionLabel = "Non-Striker (Crease)",
+                    shortTag = "BAT2",
+                    jerseyNumber = 45,
+                    role = FieldPlayerRole.BATTER_NON_STRIKER,
+                    x = 0.535f,
+                    y = 0.415f,
+                    baseX = 0.535f,
+                    baseY = 0.415f,
+                    phase = 2.4f,
+                    statLine = statFor(nonStrikerName)
+                )
+            )
+            list
         }
 
         SportCategory.BASKETBALL -> {
-            // Painted key & 3-point backboard + rim
-            val keyPath = Path().apply {
-                moveTo(w * 0.41f, horizonY)
-                lineTo(w * 0.59f, horizonY)
-                lineTo(w * 0.68f, h * 0.62f)
-                lineTo(w * 0.32f, h * 0.62f)
-                close()
-            }
-            drawPath(keyPath, color = Color(0x440284C7))
-            drawPath(keyPath, color = Color.White, style = Stroke(width = 2.5f))
-
-            // 3D Backboard & Rim
-            drawRoundRect(
-                color = Color(0xE6FFFFFF),
-                topLeft = Offset(w * 0.41f, horizonY - 46f),
-                size = Size(w * 0.18f, 32f),
-                cornerRadius = CornerRadius(4f, 4f)
+            val awaySpots = listOf(
+                Triple("Point Guard", "PG", Offset(0.36f, 0.50f)),
+                Triple("Shooting Guard", "SG", Offset(0.27f, 0.24f)),
+                Triple("Small Forward", "SF", Offset(0.27f, 0.76f)),
+                Triple("Power Forward", "PF", Offset(0.18f, 0.36f)),
+                Triple("Center", "C", Offset(0.18f, 0.64f))
             )
-            drawRect(
-                color = Color(0xFFFF5722),
-                topLeft = Offset(w * 0.47f, horizonY - 26f),
-                size = Size(w * 0.06f, 10f),
-                style = Stroke(width = 2.5f)
+            val homeSpots = listOf(
+                Triple("Point Guard", "PG", Offset(0.64f, 0.50f)),
+                Triple("Shooting Guard", "SG", Offset(0.73f, 0.24f)),
+                Triple("Small Forward", "SF", Offset(0.73f, 0.76f)),
+                Triple("Power Forward", "PF", Offset(0.82f, 0.36f)),
+                Triple("Center", "C", Offset(0.82f, 0.64f))
             )
-            drawOval(
-                color = Color(0xFFFF5722),
-                topLeft = Offset(w * 0.455f, horizonY - 17f),
-                size = Size(w * 0.09f, 10f),
-                style = Stroke(width = 3.5f)
-            )
+            buildTwoTeamRoster(awaySpots, homeSpots, ::resolveName, ::statFor)
         }
 
-        SportCategory.AMERICAN_FOOTBALL -> {
-            // Yellow field-goal uprights
-            val postColor = Color(0xFFFFD600)
-            drawLine(postColor, Offset(w * 0.5f, horizonY + 2f), Offset(w * 0.5f, horizonY - 22f), strokeWidth = 5f)
-            drawLine(postColor, Offset(w * 0.42f, horizonY - 22f), Offset(w * 0.58f, horizonY - 22f), strokeWidth = 5f)
-            drawLine(postColor, Offset(w * 0.42f, horizonY - 22f), Offset(w * 0.42f, horizonY - 56f), strokeWidth = 4.5f)
-            drawLine(postColor, Offset(w * 0.58f, horizonY - 22f), Offset(w * 0.58f, horizonY - 56f), strokeWidth = 4.5f)
+        SportCategory.BASEBALL -> {
+            val list = mutableListOf<TacticalPlayer2D>()
+            val fieldSpots = listOf(
+                Triple("Pitcher", "P", Offset(0.50f, 0.60f)),
+                Triple("Catcher", "C", Offset(0.50f, 0.85f)),
+                Triple("1st Base", "1B", Offset(0.68f, 0.62f)),
+                Triple("2nd Base", "2B", Offset(0.60f, 0.46f)),
+                Triple("Shortstop", "SS", Offset(0.40f, 0.46f)),
+                Triple("3rd Base", "3B", Offset(0.32f, 0.62f)),
+                Triple("Left Field", "LF", Offset(0.22f, 0.28f)),
+                Triple("Center Field", "CF", Offset(0.50f, 0.18f)),
+                Triple("Right Field", "RF", Offset(0.78f, 0.28f))
+            )
+            fieldSpots.forEachIndexed { idx, (pos, tag, pt) ->
+                val (name, isReal) = resolveName(!homeBatting, idx, pos)
+                list.add(
+                    TacticalPlayer2D(
+                        id = idx,
+                        isHome = !homeBatting,
+                        playerName = name,
+                        isRealName = isReal,
+                        positionLabel = pos,
+                        shortTag = tag,
+                        jerseyNumber = idx + 1,
+                        role = if (idx == 0) FieldPlayerRole.BOWLER else FieldPlayerRole.FIELDER,
+                        x = pt.x, y = pt.y, baseX = pt.x, baseY = pt.y,
+                        phase = idx * 0.5f,
+                        statLine = statFor(name)
+                    )
+                )
+            }
+            val (batName, batReal) = resolveName(homeBatting, 0, "Batter")
+            list.add(
+                TacticalPlayer2D(
+                    id = 9, isHome = homeBatting, playerName = batName, isRealName = batReal,
+                    positionLabel = "At Bat (Home Plate)", shortTag = "BAT", jerseyNumber = 99,
+                    role = FieldPlayerRole.BATTER_STRIKER, x = 0.47f, y = 0.80f, baseX = 0.47f, baseY = 0.80f,
+                    phase = 1f, statLine = statFor(batName)
+                )
+            )
+            list
         }
 
         else -> {
-            // 3D Football/Hockey Goalposts + Penalty Area
-            val boxPath = Path().apply {
-                moveTo(w * 0.30f, horizonY)
-                lineTo(w * 0.70f, horizonY)
-                lineTo(w * 0.80f, h * 0.56f)
-                lineTo(w * 0.20f, h * 0.56f)
-                close()
-            }
-            drawPath(boxPath, color = Color(0x55FFFFFF), style = Stroke(width = 2.5f))
-
-            val goalW = w * 0.34f
-            val goalLeft = (w - goalW) / 2f
-            val goalTop = horizonY - 46f
-            drawRect(
-                color = Color(0x28FFFFFF),
-                topLeft = Offset(goalLeft, goalTop),
-                size = Size(goalW, 48f)
+            // Soccer / Football / Hockey / Rugby — full 2D top-down 11v11 tactical formation
+            val awaySpots = listOf(
+                Triple("Goalkeeper", "GK", Offset(0.08f, 0.50f)),
+                Triple("Left Back", "LB", Offset(0.22f, 0.18f)),
+                Triple("Center Back", "CB", Offset(0.20f, 0.39f)),
+                Triple("Center Back", "CB", Offset(0.20f, 0.61f)),
+                Triple("Right Back", "RB", Offset(0.22f, 0.82f)),
+                Triple("Left Midfielder", "LM", Offset(0.35f, 0.25f)),
+                Triple("Central Midfielder", "CM", Offset(0.34f, 0.50f)),
+                Triple("Right Midfielder", "RM", Offset(0.35f, 0.75f)),
+                Triple("Left Winger", "LW", Offset(0.46f, 0.22f)),
+                Triple("Striker", "ST", Offset(0.47f, 0.50f)),
+                Triple("Right Winger", "RW", Offset(0.46f, 0.78f))
             )
-            // Net grid
-            for (gx in 1..5) {
-                val x = goalLeft + goalW * (gx / 6f)
-                drawLine(Color(0x38FFFFFF), Offset(x, goalTop), Offset(x, horizonY + 2f), strokeWidth = 1.5f)
-            }
-            drawRect(
-                color = Color.White,
-                topLeft = Offset(goalLeft, goalTop),
-                size = Size(goalW, 48f),
-                style = Stroke(width = 4.2f)
+            val homeSpots = listOf(
+                Triple("Goalkeeper", "GK", Offset(0.92f, 0.50f)),
+                Triple("Right Back", "RB", Offset(0.78f, 0.18f)),
+                Triple("Center Back", "CB", Offset(0.80f, 0.39f)),
+                Triple("Center Back", "CB", Offset(0.80f, 0.61f)),
+                Triple("Left Back", "LB", Offset(0.78f, 0.82f)),
+                Triple("Right Midfielder", "RM", Offset(0.65f, 0.25f)),
+                Triple("Central Midfielder", "CM", Offset(0.66f, 0.50f)),
+                Triple("Left Midfielder", "LM", Offset(0.65f, 0.75f)),
+                Triple("Right Winger", "RW", Offset(0.54f, 0.22f)),
+                Triple("Striker", "ST", Offset(0.53f, 0.50f)),
+                Triple("Left Winger", "LW", Offset(0.54f, 0.78f))
             )
+            buildTwoTeamRoster(awaySpots, homeSpots, ::resolveName, ::statFor)
         }
     }
 }
 
-fun DrawScope.draw3DGameBall(
-    pos: Triple<Float, Float, Float>,
-    ground: Triple<Float, Float, Float>,
-    category: SportCategory,
-    trailPoints: List<Offset>
-) {
-    // Glowing 3D flight trail
-    if (trailPoints.size >= 2) {
-        val trailColor = when (category) {
-            SportCategory.CRICKET -> Color(0x88FF3B5C)
-            SportCategory.BASKETBALL -> Color(0x88FF9100)
-            else -> Color(0x8800E676)
-        }
-        for (i in 1 until trailPoints.size) {
-            val alpha = (i.toFloat() / trailPoints.size) * 0.55f
-            drawLine(
-                color = trailColor.copy(alpha = alpha),
-                start = trailPoints[i - 1],
-                end = trailPoints[i],
-                strokeWidth = 3f + i * 0.6f,
-                cap = StrokeCap.Round
+private fun buildTwoTeamRoster(
+    awaySpots: List<Triple<String, String, Offset>>,
+    homeSpots: List<Triple<String, String, Offset>>,
+    resolveName: (Boolean, Int, String) -> Pair<String, Boolean>,
+    statFor: (String) -> String?
+): List<TacticalPlayer2D> {
+    val result = mutableListOf<TacticalPlayer2D>()
+    awaySpots.forEachIndexed { idx, (pos, tag, pt) ->
+        val (name, isReal) = resolveName(false, idx, pos)
+        result.add(
+            TacticalPlayer2D(
+                id = idx,
+                isHome = false,
+                playerName = name,
+                isRealName = isReal,
+                positionLabel = pos,
+                shortTag = tag,
+                jerseyNumber = idx + 1,
+                role = if (tag == "GK") FieldPlayerRole.GOALKEEPER else FieldPlayerRole.OUTFIELD,
+                x = pt.x, y = pt.y, baseX = pt.x, baseY = pt.y,
+                phase = idx * 0.6f,
+                statLine = statFor(name)
             )
-        }
+        )
     }
-
-    val (bx, by, scale) = pos
-    val (_, gy, _) = ground
-    val radius = (11.5f * scale).coerceIn(5.5f, 18f)
-    val heightFactor = ((gy - by) / 140f).coerceIn(0f, 1f)
-
-    // 3D Ground Shadow
-    drawOval(
-        color = Color.Black.copy(alpha = (0.42f * (1f - heightFactor * 0.62f)).coerceIn(0.08f, 0.45f)),
-        topLeft = Offset(bx - radius * 1.15f, gy - radius * 0.32f),
-        size = Size(radius * 2.3f, radius * 0.68f)
-    )
-
-    val mainColor = when (category) {
-        SportCategory.BASKETBALL -> Color(0xFFFF6D00)
-        SportCategory.CRICKET -> Color(0xFFD50032)
-        SportCategory.TENNIS -> Color(0xFFC6FF00)
-        SportCategory.AMERICAN_FOOTBALL -> Color(0xFF795548)
-        SportCategory.HOCKEY -> Color(0xFF0F172A)
-        else -> Color(0xFFF8FAFC)
+    homeSpots.forEachIndexed { idx, (pos, tag, pt) ->
+        val (name, isReal) = resolveName(true, idx, pos)
+        result.add(
+            TacticalPlayer2D(
+                id = 100 + idx,
+                isHome = true,
+                playerName = name,
+                isRealName = isReal,
+                positionLabel = pos,
+                shortTag = tag,
+                jerseyNumber = idx + 1,
+                role = if (tag == "GK") FieldPlayerRole.GOALKEEPER else FieldPlayerRole.OUTFIELD,
+                x = pt.x, y = pt.y, baseX = pt.x, baseY = pt.y,
+                phase = idx * 0.6f + 1.5f,
+                statLine = statFor(name)
+            )
+        )
     }
-    val shadowColor = when (category) {
-        SportCategory.BASKETBALL -> Color(0xFF9A3412)
-        SportCategory.CRICKET -> Color(0xFF6B0018)
-        SportCategory.TENNIS -> Color(0xFF64DD17)
-        SportCategory.AMERICAN_FOOTBALL -> Color(0xFF3E2723)
-        SportCategory.HOCKEY -> Color(0xFF000000)
-        else -> Color(0xFF94A3B8)
-    }
-
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.White, mainColor, shadowColor),
-            center = Offset(bx - radius * 0.32f, by - radius * 0.32f),
-            radius = radius * 1.35f
-        ),
-        radius = radius,
-        center = Offset(bx, by)
-    )
+    return result
 }
 
-fun DrawScope.draw3DMinionPlayer(
-    screenX: Float,
-    screenY: Float,
-    groundY: Float,
-    scale: Float,
-    jerseyColor: Color,
-    isOneEye: Boolean,
-    hasBat: Boolean,
-    isKeeper: Boolean,
-    lookTarget: Offset,
-    animPhase: Float,
-    isCheering: Boolean,
-    isSwingingBat: Boolean
-) {
-    val bodyW = 32f * scale
-    val bodyH = 51f * scale
-    val headTopY = screenY - bodyH
-    val jumpOffset = ((groundY - screenY) / 110f).coerceIn(0f, 1f)
-
-    // 1. Soft 3D Ground Shadow
-    drawOval(
-        color = Color.Black.copy(alpha = (0.38f * (1f - jumpOffset * 0.55f)).coerceIn(0.08f, 0.4f)),
-        topLeft = Offset(screenX - bodyW * 0.65f, groundY - bodyW * 0.2f),
-        size = Size(bodyW * 1.3f, bodyW * 0.42f)
-    )
-
-    // 2. Animated Legs
-    val stride = sin(animPhase * 2.1f) * 5f * scale
-    drawLine(
-        color = Color(0xFF1E293B),
-        start = Offset(screenX - bodyW * 0.22f, screenY - 6f * scale),
-        end = Offset(screenX - bodyW * 0.25f, screenY + 4f * scale + stride),
-        strokeWidth = 5.6f * scale,
-        cap = StrokeCap.Round
-    )
-    drawLine(
-        color = Color(0xFF1E293B),
-        start = Offset(screenX + bodyW * 0.22f, screenY - 6f * scale),
-        end = Offset(screenX + bodyW * 0.25f, screenY + 4f * scale - stride),
-        strokeWidth = 5.6f * scale,
-        cap = StrokeCap.Round
-    )
-
-    // 3. Animated 3D Arms & Gloves
-    val armWave = if (isCheering) {
-        -bodyH * 0.44f + sin(animPhase * 4.2f) * 6f * scale
-    } else {
-        sin(animPhase * 2.3f) * 7f * scale
-    }
-    val armShoulderY = headTopY + bodyH * 0.56f
-    val leftHand = Offset(screenX - bodyW * 0.78f, armShoulderY + armWave)
-    val rightHand = Offset(screenX + bodyW * 0.78f, armShoulderY + (if (isCheering) armWave else -armWave))
-
-    drawLine(Color(0xFFEAB308), Offset(screenX - bodyW * 0.45f, armShoulderY), leftHand, strokeWidth = 4.8f * scale, cap = StrokeCap.Round)
-    drawLine(Color(0xFFEAB308), Offset(screenX + bodyW * 0.45f, armShoulderY), rightHand, strokeWidth = 4.8f * scale, cap = StrokeCap.Round)
-
-    val gloveColor = if (isKeeper) Color(0xFFFF6D00) else Color(0xFF111827)
-    val gloveRadius = if (isKeeper) 5.2f * scale else 3.8f * scale
-    drawCircle(color = gloveColor, radius = gloveRadius, center = leftHand)
-    drawCircle(color = gloveColor, radius = gloveRadius, center = rightHand)
-
-    // Optional 3D Cricket/Baseball Bat held by batter minion!
-    if (hasBat) {
-        val batEnd = if (isSwingingBat) {
-            Offset(rightHand.x + 28f * scale, rightHand.y - 20f * scale)
-        } else {
-            Offset(rightHand.x + 12f * scale, rightHand.y + 24f * scale)
+/**
+ * Pure hit-testing helper for finger taps on the 2D field (in normalized 0f..1f coordinates).
+ */
+fun findTouchedPlayer2D(
+    tapNormX: Float,
+    tapNormY: Float,
+    players: List<TacticalPlayer2D>,
+    maxRadius: Float = 0.085f
+): TacticalPlayer2D? {
+    var best: TacticalPlayer2D? = null
+    var bestDist = maxRadius
+    for (p in players) {
+        val d = hypot(p.x - tapNormX, p.y - tapNormY)
+        if (d < bestDist) {
+            bestDist = d
+            best = p
         }
-        drawLine(
-            color = Color(0xFFD7A86E),
-            start = rightHand,
-            end = batEnd,
-            strokeWidth = 6.5f * scale,
-            cap = StrokeCap.Round
-        )
     }
-
-    // 4. 3D Shaded Yellow Capsule Body
-    drawRoundRect(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFF59D), Color(0xFFFFD600), Color(0xFFB47B00)),
-            center = Offset(screenX - bodyW * 0.22f, headTopY + bodyH * 0.24f),
-            radius = bodyH * 0.95f
-        ),
-        topLeft = Offset(screenX - bodyW / 2f, headTopY),
-        size = Size(bodyW, bodyH),
-        cornerRadius = CornerRadius(bodyW * 0.5f, bodyW * 0.5f)
-    )
-
-    // 5. Team-Colored 3D Sports Overalls / Jersey
-    val overallsTop = headTopY + bodyH * 0.58f
-    val overallsH = bodyH * 0.42f
-    val kitColor = if (isKeeper) Color(0xFFFFB300) else jerseyColor
-    drawRoundRect(
-        brush = Brush.verticalGradient(colors = listOf(kitColor, kitColor.copy(alpha = 0.72f))),
-        topLeft = Offset(screenX - bodyW * 0.49f, overallsTop),
-        size = Size(bodyW * 0.98f, overallsH),
-        cornerRadius = CornerRadius(bodyW * 0.35f, bodyW * 0.35f)
-    )
-    drawCircle(color = Color(0xFFE2E8F0), radius = 2.1f * scale, center = Offset(screenX - bodyW * 0.24f, overallsTop + 5f * scale))
-    drawCircle(color = Color(0xFFE2E8F0), radius = 2.1f * scale, center = Offset(screenX + bodyW * 0.24f, overallsTop + 5f * scale))
-
-    // 6. Glossy 3D Goggles with Live Ball-Tracking Pupils
-    val eyeY = headTopY + bodyH * 0.32f
-    drawLine(
-        color = Color(0xFF1E293B),
-        start = Offset(screenX - bodyW * 0.50f, eyeY),
-        end = Offset(screenX + bodyW * 0.50f, eyeY),
-        strokeWidth = 4.6f * scale
-    )
-
-    val dx = (lookTarget.x - screenX).coerceIn(-80f, 80f) / 80f
-    val dy = (lookTarget.y - eyeY).coerceIn(-80f, 80f) / 80f
-
-    if (isOneEye) {
-        drawChromeGoggle(screenX, eyeY, 9.6f * scale, dx, dy)
-    } else {
-        drawChromeGoggle(screenX - 7.2f * scale, eyeY, 7.5f * scale, dx, dy)
-        drawChromeGoggle(screenX + 7.2f * scale, eyeY, 7.5f * scale, dx, dy)
-    }
-
-    // 7. Expressive Mouth
-    val mouthY = headTopY + bodyH * 0.48f
-    if (isCheering) {
-        drawOval(
-            color = Color(0xFF7F1D1D),
-            topLeft = Offset(screenX - 6f * scale, mouthY - 2f * scale),
-            size = Size(12f * scale, 8f * scale)
-        )
-    } else {
-        val smilePath = Path().apply {
-            moveTo(screenX - 5.5f * scale, mouthY)
-            quadraticTo(screenX, mouthY + 4.2f * scale, screenX + 5.5f * scale, mouthY)
-        }
-        drawPath(
-            path = smilePath,
-            color = Color(0xFF3E2723),
-            style = Stroke(width = 2.1f * scale, cap = StrokeCap.Round)
-        )
-    }
-}
-
-private fun DrawScope.drawChromeGoggle(
-    cx: Float,
-    cy: Float,
-    radius: Float,
-    lookX: Float,
-    lookY: Float
-) {
-    drawCircle(
-        brush = Brush.linearGradient(
-            colors = listOf(Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF475569)),
-            start = Offset(cx - radius, cy - radius),
-            end = Offset(cx + radius, cy + radius)
-        ),
-        radius = radius + 2.2f,
-        center = Offset(cx, cy)
-    )
-    drawCircle(color = Color.White, radius = radius * 0.86f, center = Offset(cx, cy))
-    val px = cx + lookX * radius * 0.30f
-    val py = cy + lookY * radius * 0.25f
-    drawCircle(color = Color(0xFF5D4037), radius = radius * 0.44f, center = Offset(px, py))
-    drawCircle(color = Color(0xFF0F172A), radius = radius * 0.24f, center = Offset(px, py))
-    drawCircle(color = Color.White, radius = radius * 0.14f, center = Offset(px - radius * 0.16f, py - radius * 0.16f))
+    return best
 }

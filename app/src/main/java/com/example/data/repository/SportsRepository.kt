@@ -12,6 +12,7 @@ import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
 import com.example.data.model.TeamCompetitor
 import com.example.data.model.TeamStatRow
+import com.example.data.remote.CricketJsonParser
 import com.example.data.remote.CricketSourcesApiService
 import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnCompetitionDto
@@ -57,10 +58,12 @@ class SportsRepository(
     ): ScoreboardFetchResult = withContext(Dispatchers.IO) {
         val dateParam = buildDateQueryParam(dateFilter.offsetDays)
         val isoDateParam = buildIsoDateParam(dateFilter.offsetDays)
-        val includesCricket = leagues.any { it.category == SportCategory.CRICKET }
+        val nonCricketLeagues = leagues.filter { it.category != SportCategory.CRICKET }
+        val cricketLeagues = leagues.filter { it.category == SportCategory.CRICKET }
+        val includesCricket = cricketLeagues.isNotEmpty()
 
-        val (leagueResults, extraCricketResults) = coroutineScope {
-            val primaryDeferred = leagues.map { league ->
+        val (nonCricketResults, cricketResults) = coroutineScope {
+            val nonCricketDeferred = nonCricketLeagues.map { league ->
                 async {
                     val startNs = System.nanoTime()
                     val url = "${EspnApiService.BASE_URL}apis/site/v2/sports/${league.sportPath}/${league.leaguePath}/scoreboard?dates=$dateParam"
@@ -104,33 +107,39 @@ class SportsRepository(
                 }
             }
 
-            val extraDeferred = if (includesCricket) {
+            // For Cricket, query ESPN's live global header + personalized header + web/site scorepanel + TheSportsDB.
+            // Passing null dates on TODAY ensures live multi-day Tests and cross-timezone ODIs/T20s always appear.
+            val cricketDateParam = if (dateFilter == DateFilterOption.TODAY) null else dateParam
+            val cricketDeferred = if (includesCricket) {
                 listOf(
-                    async { fetchEspnCricketScorepanel() },
+                    async { fetchEspnCricketWebHeader(cricketDateParam) },
+                    async { fetchEspnCricketPersonalizedHeader(cricketDateParam) },
+                    async { fetchEspnCricketScorepanelRaw() },
                     async { fetchTheSportsDbCricketEvents(isoDateParam) }
                 )
             } else {
                 emptyList()
             }
 
-            primaryDeferred.awaitAll() to extraDeferred.awaitAll()
+            nonCricketDeferred.awaitAll() to cricketDeferred.awaitAll()
         }
 
-        val combinedResults = leagueResults + extraCricketResults
-        val seenMatchups = mutableSetOf<String>()
-        val allEvents = combinedResults.flatMap { it.first }
+        val nonCricketEvents = nonCricketResults.flatMap { it.first }
             .distinctBy { "${it.league.id}_${it.id}" }
-            .filter { ev ->
-                if (ev.league.category != SportCategory.CRICKET) {
-                    true
-                } else {
-                    val key = listOf(
-                        ev.awayTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }.take(10),
-                        ev.homeTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }.take(10)
-                    ).sorted().joinToString("_vs_")
-                    seenMatchups.add(key)
-                }
-            }
+
+        // Deduplicate Cricket events preferring LIVE + non-empty scores + rich ESPN series metadata
+        val rawCricketEvents = cricketResults.flatMap { it.first }
+        val dedupedCricket = deduplicateCricketEvents(rawCricketEvents)
+        val filteredCricket = if (cricketLeagues.size == 1 && cricketLeagues.first() != SportsLeague.ICC_CRICKET) {
+            val requested = cricketLeagues.first()
+            val exactMatches = dedupedCricket.filter { it.league == requested }
+            // If the selected franchise/format has active games, show them; otherwise keep global live cricket visible
+            exactMatches.ifEmpty { dedupedCricket }
+        } else {
+            dedupedCricket
+        }
+
+        val allEvents = (nonCricketEvents + filteredCricket)
             .sortedWith(
                 compareBy<SportEvent> {
                     when (it.state) {
@@ -140,6 +149,8 @@ class SportsRepository(
                     }
                 }.thenBy { it.startTimeIso }
             )
+
+        val combinedResults = nonCricketResults + cricketResults
         val healthList = combinedResults.map { it.second }
         val anySucceeded = combinedResults.any { it.third }
         val errorMsg = if (!anySucceeded) {
@@ -158,25 +169,59 @@ class SportsRepository(
         )
     }
 
-    private suspend fun fetchEspnCricketScorepanel(): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
-        val startNs = System.nanoTime()
-        val url = "${EspnApiService.BASE_URL}apis/site/v2/sports/cricket/scorepanel"
-        return try {
-            val response = api.getCricketScorepanel()
-            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-            val mapped = response.scores.orEmpty().flatMap { group ->
-                val leagueName = group.leagues?.firstOrNull()?.name.orEmpty()
-                val resolvedLeague = resolveCricketLeagueByName(leagueName)
-                group.events.orEmpty().flatMap { dto ->
-                    mapEventDtos(dto, resolvedLeague).map { ev ->
-                        if (ev.headlineNote.isNullOrBlank() && leagueName.isNotBlank()) {
-                            ev.copy(headlineNote = "ESPN Cricket • $leagueName")
-                        } else {
-                            ev
-                        }
-                    }
-                }
+    private fun deduplicateCricketEvents(events: List<SportEvent>): List<SportEvent> {
+        if (events.isEmpty()) return emptyList()
+
+        // Rank richer/live ESPN entries ahead of sparse entries before deduplication
+        val prioritized = events.sortedWith(
+            compareByDescending<SportEvent> { ev ->
+                var score = 0
+                if (ev.state == MatchState.LIVE) score += 100
+                if (ev.state == MatchState.FINAL) score += 40
+                if (!ev.id.startsWith("tsdb_")) score += 30
+                if (!ev.rawLeaguePath.isNullOrBlank()) score += 20
+                if (ev.awayTeam.score != "-" && ev.awayTeam.score.isNotBlank()) score += 15
+                if (ev.homeTeam.score != "-" && ev.homeTeam.score.isNotBlank()) score += 15
+                if (!ev.headlineNote.isNullOrBlank()) score += 5
+                score
             }
+        )
+
+        val seenIds = mutableSetOf<String>()
+        val seenMatchups = mutableSetOf<String>()
+        val result = mutableListOf<SportEvent>()
+
+        for (ev in prioritized) {
+            if (!seenIds.add(ev.id)) continue
+            val awayNorm = ev.awayTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }
+            val homeNorm = ev.homeTeam.name.lowercase(Locale.US).filter { it.isLetterOrDigit() }
+            val matchupKey = if (awayNorm.isNotBlank() && homeNorm.isNotBlank()) {
+                val datePrefix = ev.startTimeIso.take(10)
+                listOf(awayNorm, homeNorm).sorted().joinToString("_vs_") + "_$datePrefix"
+            } else {
+                ev.id
+            }
+            if (seenMatchups.add(matchupKey)) {
+                result.add(ev)
+            }
+        }
+        return result
+    }
+
+    private suspend fun fetchEspnCricketWebHeader(
+        dateParam: String?
+    ): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val url = "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=cricket&region=in" +
+            if (dateParam != null) "&dates=$dateParam" else ""
+        return try {
+            val rawJson = api.getCricketWebHeaderRaw(dates = dateParam).use { it.string() }
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = CricketJsonParser.parseScoreboardJson(
+                rawJson = rawJson,
+                leagueResolver = ::resolveCricketLeagueByName,
+                formatStartTime = ::formatEventStartTime
+            )
             Triple(
                 mapped,
                 ApiEndpointHealth(
@@ -195,6 +240,93 @@ class SportsRepository(
                 emptyList(),
                 ApiEndpointHealth(
                     league = SportsLeague.ICC_CRICKET,
+                    endpointUrl = url,
+                    isHealthy = false,
+                    latencyMs = elapsedMs,
+                    itemCount = 0,
+                    lastError = e.localizedMessage ?: "ESPN Cricket live header unavailable"
+                ),
+                false
+            )
+        }
+    }
+
+    private suspend fun fetchEspnCricketPersonalizedHeader(
+        dateParam: String?
+    ): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val url = "${EspnApiService.BASE_URL}apis/personalized/v2/scoreboard/header?sport=cricket&region=in" +
+            if (dateParam != null) "&dates=$dateParam" else ""
+        return try {
+            val rawJson = api.getCricketPersonalizedHeaderRaw(dates = dateParam).use { it.string() }
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = CricketJsonParser.parseScoreboardJson(
+                rawJson = rawJson,
+                leagueResolver = ::resolveCricketLeagueByName,
+                formatStartTime = ::formatEventStartTime
+            )
+            Triple(
+                mapped,
+                ApiEndpointHealth(
+                    league = SportsLeague.IPL,
+                    endpointUrl = url,
+                    isHealthy = true,
+                    latencyMs = elapsedMs,
+                    itemCount = mapped.size,
+                    lastError = null
+                ),
+                true
+            )
+        } catch (e: Exception) {
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            Triple(
+                emptyList(),
+                ApiEndpointHealth(
+                    league = SportsLeague.IPL,
+                    endpointUrl = url,
+                    isHealthy = false,
+                    latencyMs = elapsedMs,
+                    itemCount = 0,
+                    lastError = e.localizedMessage ?: "ESPN Personalized Cricket header unavailable"
+                ),
+                false
+            )
+        }
+    }
+
+    private suspend fun fetchEspnCricketScorepanelRaw(): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val url = "${EspnApiService.BASE_URL}apis/site/v2/sports/cricket/scorepanel"
+        return try {
+            val rawJson = runCatching {
+                api.getCricketWebScorepanelRaw().use { it.string() }
+            }.getOrElse {
+                api.getCricketScorepanelRaw().use { it.string() }
+            }
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = CricketJsonParser.parseScoreboardJson(
+                rawJson = rawJson,
+                leagueResolver = ::resolveCricketLeagueByName,
+                formatStartTime = ::formatEventStartTime
+            )
+            Triple(
+                mapped,
+                ApiEndpointHealth(
+                    league = SportsLeague.TEST_CRICKET,
+                    endpointUrl = url,
+                    isHealthy = true,
+                    latencyMs = elapsedMs,
+                    itemCount = mapped.size,
+                    lastError = null
+                ),
+                true
+            )
+        } catch (e: Exception) {
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            Triple(
+                emptyList(),
+                ApiEndpointHealth(
+                    league = SportsLeague.TEST_CRICKET,
                     endpointUrl = url,
                     isHealthy = false,
                     latencyMs = elapsedMs,
@@ -249,11 +381,11 @@ class SportsRepository(
     private fun resolveCricketLeagueByName(name: String): SportsLeague {
         val lower = name.lowercase(Locale.US)
         return when {
-            lower.contains("indian premier") || lower.contains("ipl") -> SportsLeague.IPL
+            lower.contains("indian premier") || lower.contains(" ipl") || lower.startsWith("ipl") -> SportsLeague.IPL
             lower.contains("big bash") || lower.contains("bbl") -> SportsLeague.BBL_CRICKET
             lower.contains("women") || lower.contains("wpl") -> SportsLeague.WPL_CRICKET
-            lower.contains("ashes") || lower.contains("test") -> SportsLeague.TEST_CRICKET
-            lower.contains("t20") -> SportsLeague.T20_INTERNATIONAL
+            lower.contains("ashes") || lower.contains("test") || lower.contains("ranji") || lower.contains("sheffield") || lower.contains("county") -> SportsLeague.TEST_CRICKET
+            lower.contains("t20") || lower.contains("twenty20") || lower.contains("psl") || lower.contains("sa20") || lower.contains("cpl") || lower.contains("hundred") -> SportsLeague.T20_INTERNATIONAL
             else -> SportsLeague.ICC_CRICKET
         }
     }
@@ -348,9 +480,11 @@ class SportsRepository(
 
     suspend fun fetchNews(leagues: List<SportsLeague>): NewsFetchResult = withContext(Dispatchers.IO) {
         val targetLeagues = leagues.ifEmpty { listOf(SportsLeague.NBA, SportsLeague.NFL, SportsLeague.PREMIER_LEAGUE) }
+        val includesCricket = targetLeagues.any { it.category == SportCategory.CRICKET }
+        val nonCricketNewsLeagues = targetLeagues.filter { it.category != SportCategory.CRICKET }
 
         val newsResults = coroutineScope {
-            targetLeagues.map { league ->
+            val standardJobs = nonCricketNewsLeagues.map { league ->
                 async {
                     try {
                         val response = api.getNews(
@@ -358,41 +492,31 @@ class SportsRepository(
                             league = league.leaguePath,
                             limit = 16
                         )
-                        val articles = response.articles.orEmpty().mapIndexedNotNull { idx, dto ->
-                            val headline = dto.headline?.trim().orEmpty()
-                            if (headline.isBlank()) return@mapIndexedNotNull null
-                            val id = dto.id
-                                ?: dto.dataSourceIdentifier
-                                ?: "${league.id}_${headline.hashCode()}_$idx"
-                            val published = dto.published ?: dto.lastModified.orEmpty()
-                            val bestImage = dto.images.orEmpty()
-                                .firstOrNull { !it.url.isNullOrBlank() }?.url
-                            val tags = dto.categories.orEmpty()
-                                .mapNotNull { it.description?.trim() }
-                                .filter { it.isNotBlank() && it.length <= 28 }
-                                .distinct()
-                                .take(4)
-
-                            NewsArticle(
-                                id = id,
-                                league = league,
-                                headline = headline,
-                                description = dto.description?.trim().orEmpty(),
-                                publishedIso = published,
-                                relativeTime = formatRelativeTime(published),
-                                byline = dto.byline?.trim().takeUnless { it.isNullOrBlank() }
-                                    ?: "${league.displayName} Wire",
-                                imageUrl = bestImage,
-                                webUrl = dto.links?.web?.href,
-                                tags = tags
-                            )
-                        }
-                        Pair(articles, true)
+                        Pair(mapNewsArticles(response.articles.orEmpty(), league), true)
                     } catch (_: Exception) {
                         Pair(emptyList<NewsArticle>(), false)
                     }
                 }
-            }.awaitAll()
+            }
+
+            val cricketNewsJobs = if (includesCricket) {
+                val primaryCricketLeague = targetLeagues.firstOrNull { it.category == SportCategory.CRICKET }
+                    ?: SportsLeague.ICC_CRICKET
+                listOf(
+                    async {
+                        try {
+                            val response = api.getGlobalCricketNews(limit = 20)
+                            Pair(mapNewsArticles(response.articles.orEmpty(), primaryCricketLeague), true)
+                        } catch (_: Exception) {
+                            Pair(emptyList<NewsArticle>(), false)
+                        }
+                    }
+                )
+            } else {
+                emptyList()
+            }
+
+            (standardJobs + cricketNewsJobs).awaitAll()
         }
 
         val deduped = newsResults.flatMap { it.first }
@@ -406,6 +530,41 @@ class SportsRepository(
             anySucceeded = anySucceeded,
             errorMessage = if (!anySucceeded) "Could not fetch sports news feed." else null
         )
+    }
+
+    private fun mapNewsArticles(
+        dtos: List<com.example.data.remote.EspnArticleDto>,
+        league: SportsLeague
+    ): List<NewsArticle> {
+        return dtos.mapIndexedNotNull { idx, dto ->
+            val headline = dto.headline?.trim().orEmpty()
+            if (headline.isBlank()) return@mapIndexedNotNull null
+            val id = dto.id
+                ?: dto.dataSourceIdentifier
+                ?: "${league.id}_${headline.hashCode()}_$idx"
+            val published = dto.published ?: dto.lastModified.orEmpty()
+            val bestImage = dto.images.orEmpty()
+                .firstOrNull { !it.url.isNullOrBlank() }?.url
+            val tags = dto.categories.orEmpty()
+                .mapNotNull { it.description?.trim() }
+                .filter { it.isNotBlank() && it.length <= 28 }
+                .distinct()
+                .take(4)
+
+            NewsArticle(
+                id = id,
+                league = league,
+                headline = headline,
+                description = dto.description?.trim().orEmpty(),
+                publishedIso = published,
+                relativeTime = formatRelativeTime(published),
+                byline = dto.byline?.trim().takeUnless { it.isNullOrBlank() }
+                    ?: "${league.displayName} Wire",
+                imageUrl = bestImage,
+                webUrl = dto.links?.web?.href,
+                tags = tags
+            )
+        }
     }
 
     suspend fun fetchMatchDetail(fallbackEvent: SportEvent): Result<MatchDetail> =
@@ -436,6 +595,10 @@ class SportsRepository(
                         ),
                         leaders = emptyList()
                     )
+                }
+
+                if (fallbackEvent.league.category == SportCategory.CRICKET) {
+                    return@runCatching fetchCricketMatchDetail(fallbackEvent)
                 }
 
                 val summary = api.getMatchSummary(
@@ -577,16 +740,105 @@ class SportsRepository(
                     fallbackTempF = summary.gameInfo?.weather?.temperature
                 )
 
+                val awayLeaderNames = leaders
+                    .filter { it.teamAbbreviation.equals(enrichedEvent.awayTeam.abbreviation, ignoreCase = true) }
+                    .map { it.playerName }
+                    .distinct()
+                val homeLeaderNames = leaders
+                    .filter { it.teamAbbreviation.equals(enrichedEvent.homeTeam.abbreviation, ignoreCase = true) }
+                    .map { it.playerName }
+                    .distinct()
+
                 MatchDetail(
                     event = enrichedEvent,
                     attendance = summary.gameInfo?.attendance ?: headerComp?.attendance,
                     venueWeather = venueWeather,
                     teamStats = teamStats,
                     keyPlays = keyPlays,
-                    leaders = leaders
+                    leaders = leaders,
+                    awayLineup = awayLeaderNames,
+                    homeLineup = homeLeaderNames
                 )
             }
         }
+
+    private suspend fun fetchCricketMatchDetail(fallbackEvent: SportEvent): MatchDetail {
+        val candidateSeriesIds = listOfNotNull(
+            fallbackEvent.rawLeaguePath?.takeIf { it.isNotBlank() },
+            fallbackEvent.league.leaguePath
+        ).distinct()
+
+        for (seriesId in candidateSeriesIds) {
+            val rawJson = runCatching {
+                api.getCricketWebSummaryRaw(seriesId = seriesId, eventId = fallbackEvent.id).use { it.string() }
+            }.getOrNull() ?: runCatching {
+                api.getCricketSiteSummaryRaw(seriesId = seriesId, eventId = fallbackEvent.id).use { it.string() }
+            }.getOrNull()
+
+            if (!rawJson.isNullOrBlank()) {
+                val parsed = CricketJsonParser.parseCricketSummaryJson(
+                    rawJson = rawJson,
+                    fallbackEvent = fallbackEvent,
+                    formatStartTime = ::formatEventStartTime
+                )
+                if (parsed != null) {
+                    val venueWeather = weatherRepository.fetchWeatherForEvent(
+                        event = parsed.event,
+                        fallbackDisplayCondition = parsed.weatherDisplay,
+                        fallbackTempF = parsed.weatherTempF?.toDouble()
+                    )
+                    return MatchDetail(
+                        event = parsed.event,
+                        attendance = parsed.attendance,
+                        venueWeather = venueWeather,
+                        teamStats = parsed.teamStats,
+                        keyPlays = parsed.keyPlays,
+                        leaders = parsed.leaders,
+                        awayLineup = parsed.awayLineup,
+                        homeLineup = parsed.homeLineup
+                    )
+                }
+            }
+        }
+
+        // Graceful live fallback: poll global ESPN Cricket header to refresh live score even if summary 404s
+        val refreshedFromHeader = runCatching {
+            val headerJson = api.getCricketWebHeaderRaw(dates = null).use { it.string() }
+            CricketJsonParser.parseScoreboardJson(
+                rawJson = headerJson,
+                leagueResolver = ::resolveCricketLeagueByName,
+                formatStartTime = ::formatEventStartTime
+            ).firstOrNull { it.id == fallbackEvent.id }
+        }.getOrNull() ?: fallbackEvent
+
+        val venueWeather = weatherRepository.fetchWeatherForEvent(
+            event = refreshedFromHeader,
+            fallbackDisplayCondition = null,
+            fallbackTempF = null
+        )
+
+        return MatchDetail(
+            event = refreshedFromHeader,
+            attendance = null,
+            venueWeather = venueWeather,
+            teamStats = emptyList(),
+            keyPlays = listOfNotNull(
+                refreshedFromHeader.statusDetail.takeIf { it.isNotBlank() }?.let { status ->
+                    MatchPlayItem(
+                        id = "cricket_status_${refreshedFromHeader.id}",
+                        clock = refreshedFromHeader.formattedStartTime,
+                        periodLabel = refreshedFromHeader.league.shortLabel,
+                        text = status,
+                        scoreSummary = if (refreshedFromHeader.state != MatchState.UPCOMING) {
+                            "${refreshedFromHeader.awayTeam.abbreviation} ${refreshedFromHeader.awayTeam.score} • ${refreshedFromHeader.homeTeam.abbreviation} ${refreshedFromHeader.homeTeam.score}"
+                        } else null,
+                        isScoringPlay = refreshedFromHeader.state == MatchState.LIVE
+                    )
+                }
+            ),
+            leaders = emptyList()
+        )
+    }
 
     private fun mapEventDtos(dto: EspnEventDto, league: SportsLeague): List<SportEvent> {
         val groupedCompetitions = dto.groupings.orEmpty()

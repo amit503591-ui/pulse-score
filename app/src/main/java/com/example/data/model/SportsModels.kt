@@ -282,7 +282,8 @@ data class SportEvent(
     val venueName: String?,
     val venueLocation: String?,
     val broadcast: String?,
-    val headlineNote: String?
+    val headlineNote: String?,
+    val rawLeaguePath: String? = null
 )
 
 data class NewsArticle(
@@ -344,7 +345,9 @@ data class MatchDetail(
     val venueWeather: VenueWeather?,
     val teamStats: List<TeamStatRow>,
     val keyPlays: List<MatchPlayItem>,
-    val leaders: List<MatchLeaderItem>
+    val leaders: List<MatchLeaderItem>,
+    val awayLineup: List<String> = emptyList(),
+    val homeLineup: List<String> = emptyList()
 )
 
 data class ApiEndpointHealth(

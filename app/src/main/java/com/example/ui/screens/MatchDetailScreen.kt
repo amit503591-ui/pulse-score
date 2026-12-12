@@ -187,10 +187,10 @@ fun MatchDetailScreen(
                 }
             }
 
-            // Segmented Tabs: 3D Live Play, Team Stats, Key Plays, Overview
+            // Segmented Tabs: 2D Live Field, Team Stats, Key Plays, Overview
             item(key = "detail_tabs") {
                 val tabs = listOf(
-                    "3D Play",
+                    "2D Field",
                     "Stats",
                     "Plays",
                     "Info"
@@ -277,7 +277,25 @@ fun MatchDetailScreen(
                                     awayColorHex = detail.event.awayTeam.accentHex,
                                     homeColorHex = detail.event.homeTeam.accentHex,
                                     keyPlays = detail.keyPlays,
-                                    latestPlayText = detail.keyPlays.firstOrNull()?.text
+                                    latestPlayText = detail.keyPlays.firstOrNull()?.text,
+                                    leaders = detail.leaders,
+                                    awayLineup = detail.awayLineup,
+                                    homeLineup = detail.homeLineup,
+                                    onInspectPlayer = { playerName ->
+                                        val matchedLeader = detail.leaders.firstOrNull {
+                                            it.playerName.equals(playerName, ignoreCase = true)
+                                        }
+                                        onLeaderClick(
+                                            matchedLeader ?: MatchLeaderItem(
+                                                category = detail.event.league.category.label,
+                                                playerName = playerName,
+                                                position = "",
+                                                teamAbbreviation = detail.event.homeTeam.abbreviation,
+                                                statLine = "",
+                                                headshotUrl = null
+                                            )
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -405,7 +423,10 @@ private fun MatchDetailHeroScoreboard(
                         pulseColors.liveBadge
                     } else {
                         MaterialTheme.colorScheme.secondary
-                    }
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -455,36 +476,68 @@ private fun MatchDetailHeroScoreboard(
                 }
 
                 // Center Score
+                val isWideScore = event.awayTeam.score.length > 5 || event.homeTeam.score.length > 5
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 ) {
                     if (showScores) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        if (isWideScore) {
                             Text(
                                 text = event.awayTeam.score,
-                                style = MaterialTheme.typography.displayLarge.copy(
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = ScoreMonoFontFamily,
-                                    fontSize = 36.sp
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
                                 ),
-                                color = if (event.awayTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface
+                                color = if (event.awayTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
                             )
                             Text(
-                                text = ":",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "VS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 2.dp)
                             )
                             Text(
                                 text = event.homeTeam.score,
-                                style = MaterialTheme.typography.displayLarge.copy(
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = ScoreMonoFontFamily,
-                                    fontSize = 36.sp
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
                                 ),
-                                color = if (event.homeTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface
+                                color = if (event.homeTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
                             )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = event.awayTeam.score,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontSize = 36.sp
+                                    ),
+                                    color = if (event.awayTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = ":",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = event.homeTeam.score,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontSize = 36.sp
+                                    ),
+                                    color = if (event.homeTeam.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     } else {
                         Text(
