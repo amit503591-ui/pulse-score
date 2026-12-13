@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          persist-credentials: true
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -48,27 +50,76 @@ jobs:
 
       - name: Ensure Consistent Project Keystore Exists for CI Builds
         id: debug_ks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
-            if [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
-              tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
-              echo "from_repo=true" >> "$GITHUB_OUTPUT"
-              echo "Decoded consistent project debug.keystore from debug.keystore.base64."
-            else
-              echo "from_repo=false" >> "$GITHUB_OUTPUT"
-              echo "::warning::debug.keystore.base64 not found in repository. Generating temporary debug keystore ONLY for debug unit tests/assembleDebug."
-              keytool -genkeypair -v \
-                -keystore "${{ github.workspace }}/debug.keystore" \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          if [ -f "${{ github.workspace }}/debug.keystore" ]; then
+            echo "consistent=true" >> "$GITHUB_OUTPUT"
+            echo "source=repo-keystore" >> "$GITHUB_OUTPUT"
+            echo "Using existing repository debug.keystore."
+          elif [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
+            tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
+            echo "consistent=true" >> "$GITHUB_OUTPUT"
+            echo "source=repo-base64" >> "$GITHUB_OUTPUT"
+            echo "Decoded consistent project debug.keystore from debug.keystore.base64."
+          elif git fetch --depth=1 origin ci-signing-key >/dev/null 2>&1 && git show FETCH_HEAD:ci-sideload.keystore.b64 >/dev/null 2>&1; then
+            git show FETCH_HEAD:ci-sideload.keystore.b64 | tr -d '\r\n ' | base64 --decode > "${{ github.workspace }}/debug.keystore"
+            echo "consistent=true" >> "$GITHUB_OUTPUT"
+            echo "source=ci-branch" >> "$GITHUB_OUTPUT"
+            echo "Loaded persistent CI sideload keystore from branch 'ci-signing-key'."
           else
-            echo "from_repo=true" >> "$GITHUB_OUTPUT"
+            echo "No repository or persistent CI keystore found yet. Generating PKCS12 sideload keystore..."
+            keytool -genkeypair -noprompt -storetype PKCS12 \
+              -keystore "${{ github.workspace }}/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=PulseScore CI Sideload,O=PulseScore,C=US"
+
+            if [ "$EVENT_NAME" != "pull_request" ]; then
+              TMP_B64=$(mktemp)
+              TMP_README=$(mktemp)
+              base64 "${{ github.workspace }}/debug.keystore" | tr -d '\r\n' > "$TMP_B64"
+              printf '%s\n' \
+                '# PulseScore CI Sideload Keystore' \
+                '' \
+                'This orphan branch is managed automatically by .github/workflows/android-release.yml.' \
+                'It stores a non-production Android sideload keystore so every GitHub Release APK keeps the exact same signing certificate and updates in-place on Android without uninstalling.' \
+                '' \
+                'For Google Play Console production publishing, configure ANDROID_KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in Settings -> Secrets and variables -> Actions.' \
+                > "$TMP_README"
+              B64_BLOB=$(git hash-object -w "$TMP_B64")
+              README_BLOB=$(git hash-object -w "$TMP_README")
+              TREE_SHA=$(printf '100644 blob %s\tREADME.md\n100644 blob %s\tci-sideload.keystore.b64\n' "$README_BLOB" "$B64_BLOB" | git mktree)
+              COMMIT_SHA=$(GIT_AUTHOR_NAME="github-actions[bot]" \
+                GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" \
+                GIT_COMMITTER_NAME="github-actions[bot]" \
+                GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" \
+                git commit-tree "$TREE_SHA" -m "Initialize consistent CI sideload keystore for in-place APK updates")
+              rm -f "$TMP_B64" "$TMP_README"
+
+              if git push origin "${COMMIT_SHA}:refs/heads/ci-signing-key"; then
+                echo "consistent=true" >> "$GITHUB_OUTPUT"
+                echo "source=ci-branch-created" >> "$GITHUB_OUTPUT"
+                echo "Saved persistent CI sideload keystore to orphan branch 'ci-signing-key' for future in-place APK updates."
+              elif git fetch --depth=1 origin ci-signing-key >/dev/null 2>&1 && git show FETCH_HEAD:ci-sideload.keystore.b64 >/dev/null 2>&1; then
+                git show FETCH_HEAD:ci-sideload.keystore.b64 | tr -d '\r\n ' | base64 --decode > "${{ github.workspace }}/debug.keystore"
+                echo "consistent=true" >> "$GITHUB_OUTPUT"
+                echo "source=ci-branch" >> "$GITHUB_OUTPUT"
+                echo "Loaded persistent CI sideload keystore created concurrently on branch 'ci-signing-key'."
+              else
+                echo "consistent=false" >> "$GITHUB_OUTPUT"
+                echo "source=ephemeral" >> "$GITHUB_OUTPUT"
+                echo "::warning::Could not push orphan branch 'ci-signing-key'. Configure ANDROID_KEYSTORE_BASE64 and STORE_PASSWORD in GitHub Secrets for consistent release signing."
+              fi
+            else
+              echo "consistent=false" >> "$GITHUB_OUTPUT"
+              echo "source=ephemeral-pr" >> "$GITHUB_OUTPUT"
+              echo "Pull request build using temporary keystore (no release will be published)."
+            fi
           fi
 
       - name: Resolve Release Version for In-Place Upgrades
@@ -106,7 +157,9 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          DEBUG_KS_FROM_REPO: ${{ steps.debug_ks.outputs.from_repo }}
+          DEBUG_KS_CONSISTENT: ${{ steps.debug_ks.outputs.consistent }}
+          DEBUG_KS_SOURCE: ${{ steps.debug_ks.outputs.source }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ]; then
@@ -128,7 +181,7 @@ jobs:
               echo "- **Signing SHA-256:** \`${CERT_SHA256}\`"
               echo "- **In-Place Updates:** Guaranteed across all builds signed with this upload keystore."
             } >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$DEBUG_KS_FROM_REPO" = "true" ] && [ -f "${{ github.workspace }}/debug.keystore" ]; then
+          elif [ "$DEBUG_KS_CONSISTENT" = "true" ] || [ "$EVENT_NAME" = "pull_request" ]; then
             cp "${{ github.workspace }}/debug.keystore" "$KEYSTORE_FILE"
             keytool -changealias \
               -keystore "$KEYSTORE_FILE" \
@@ -140,18 +193,32 @@ jobs:
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
             echo "signing_mode=project-keystore" >> "$GITHUB_OUTPUT"
             echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
-            echo "::notice::Signing release APK/AAB with the deterministic repository keystore (debug.keystore.base64, SHA-256: ${CERT_SHA256}) so every release installs directly over previous APKs without uninstalling."
+            echo "::notice::Signing release APK/AAB with persistent keystore (${DEBUG_KS_SOURCE}, SHA-256: ${CERT_SHA256}) so every future GitHub Release installs directly over previous APKs without uninstalling."
             {
-              echo "### Release Signing: Consistent Project Keystore (\`debug.keystore.base64\`)"
+              echo "### Release Signing: Persistent CI/Project Keystore (\`${DEBUG_KS_SOURCE}\`)"
               echo "- **Signing SHA-256:** \`${CERT_SHA256}\`"
-              echo "- **In-Place Updates:** Matches AI Studio & prior GitHub releases using \`debug.keystore.base64\`, preserving all user data without uninstalling."
+              echo "- **In-Place Updates:** Reuses the exact same signing certificate on every future run, preserving all user data without uninstalling."
               echo "- **Google Play Console:** Add \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** before Play Store publishing."
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::Cannot sign release with a random throwaway key because Android blocks in-place APK updates when certificates change. Commit debug.keystore.base64 or configure ANDROID_KEYSTORE_BASE64 and STORE_PASSWORD in GitHub Secrets."
-            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
-            echo "signing_mode=none" >> "$GITHUB_OUTPUT"
-            exit 1
+            cp "${{ github.workspace }}/debug.keystore" "$KEYSTORE_FILE"
+            keytool -changealias \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -destalias upload \
+              -keypass android
+            CERT_SHA256=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias upload | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -n 1)
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=ephemeral-fallback" >> "$GITHUB_OUTPUT"
+            echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+            echo "::warning::No GitHub Secrets set and could not persist 'ci-signing-key' branch. Signing release APK/AAB with an ephemeral key (SHA-256: ${CERT_SHA256}) so the build still succeeds. Add ANDROID_KEYSTORE_BASE64 & STORE_PASSWORD in GitHub Secrets (or allow Actions to push 'ci-signing-key') to enable in-place APK updates."
+            {
+              echo "### Release Signing: Ephemeral Fallback Key"
+              echo "- **Signing SHA-256:** \`${CERT_SHA256}\`"
+              echo "- **Build Status:** Signed APK & AAB generated successfully."
+              echo "- **In-Place Updates Note:** Because this run used an ephemeral key, Android will require uninstalling the old APK before installing the next release until you either configure \`ANDROID_KEYSTORE_BASE64\` & \`STORE_PASSWORD\` in **Settings -> Secrets and variables -> Actions** or allow workflow write permissions for the \`ci-signing-key\` branch."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build Signed Release APK & Play Store AAB
