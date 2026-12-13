@@ -46,13 +46,17 @@ jobs:
         with:
           gradle-version: '9.9.3'
 
-      - name: Ensure Debug Keystore Exists for CI Builds
+      - name: Ensure Consistent Project Keystore Exists for CI Builds
+        id: debug_ks
         run: |
           if [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
             if [ -f "${{ github.workspace }}/debug.keystore.base64" ]; then
               tr -d '\r\n ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
-              echo "Decoded project debug.keystore from debug.keystore.base64."
+              echo "from_repo=true" >> "$GITHUB_OUTPUT"
+              echo "Decoded consistent project debug.keystore from debug.keystore.base64."
             else
+              echo "from_repo=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::debug.keystore.base64 not found in repository. Generating temporary debug keystore ONLY for debug unit tests/assembleDebug."
               keytool -genkeypair -v \
                 -keystore "${{ github.workspace }}/debug.keystore" \
                 -storepass android \
@@ -63,6 +67,8 @@ jobs:
                 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
+          else
+            echo "from_repo=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Resolve Release Version for In-Place Upgrades
@@ -75,13 +81,15 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
           else
-            VER_NAME="1.0.${GITHUB_RUN_NUMBER}"
+            VER_NAME="1.2.${GITHUB_RUN_NUMBER}"
           fi
           TAG_NAME="v${VER_NAME}"
-          VER_CODE=$((1 + GITHUB_RUN_NUMBER))
+          # Base 1000 + GITHUB_RUN_NUMBER guarantees strictly increasing versionCode above all prior local/CI builds
+          VER_CODE=$((1000 + GITHUB_RUN_NUMBER))
           echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: ${TAG_NAME} (versionCode=${VER_CODE})"
 
       - name: Run Unit Tests
         run: gradle :app:testDebugUnitTest --no-daemon
@@ -98,6 +106,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DEBUG_KS_FROM_REPO: ${{ steps.debug_ks.outputs.from_repo }}
         run: |
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ]; then
@@ -110,11 +119,16 @@ jobs:
                 keytool -changealias -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$FIRST_ALIAS" -destalias upload -keypass "$EFFECTIVE_KEY_PASSWORD"
               fi
             fi
+            CERT_SHA256=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -n 1)
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
             echo "signing_mode=release-secret" >> "$GITHUB_OUTPUT"
-            echo "### Release Signing: Production Upload Keystore (GitHub Secrets)" >> "$GITHUB_STEP_SUMMARY"
-            echo "Signed with your repository's configured upload keystore secrets." >> "$GITHUB_STEP_SUMMARY"
-          elif [ -f "${{ github.workspace }}/debug.keystore" ]; then
+            echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Release Signing: Production Upload Keystore (GitHub Secrets)"
+              echo "- **Signing SHA-256:** \`${CERT_SHA256}\`"
+              echo "- **In-Place Updates:** Guaranteed across all builds signed with this upload keystore."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DEBUG_KS_FROM_REPO" = "true" ] && [ -f "${{ github.workspace }}/debug.keystore" ]; then
             cp "${{ github.workspace }}/debug.keystore" "$KEYSTORE_FILE"
             keytool -changealias \
               -keystore "$KEYSTORE_FILE" \
@@ -122,17 +136,19 @@ jobs:
               -alias androiddebugkey \
               -destalias upload \
               -keypass android
+            CERT_SHA256=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass android -alias upload | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -n 1)
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
             echo "signing_mode=project-keystore" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release secrets (ANDROID_KEYSTORE_BASE64, STORE_PASSWORD) are not set; signing release APK/AAB with the consistent project keystore so GitHub always outputs a signed installable APK. Configure GitHub Secrets before publishing to Google Play Console."
+            echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signing release APK/AAB with the deterministic repository keystore (debug.keystore.base64, SHA-256: ${CERT_SHA256}) so every release installs directly over previous APKs without uninstalling."
             {
-              echo "### Release Signing: Project Keystore Fallback"
-              echo "Release signing secrets (\`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) were not configured, so this build was signed using the project's consistent keystore (\`debug.keystore.base64\`)."
-              echo "- **Direct installs & GitHub in-place updates:** Ready to install over existing PulseScore builds without losing data."
-              echo "- **Google Play Console publishing:** Add \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** to sign with your private Play upload key."
+              echo "### Release Signing: Consistent Project Keystore (\`debug.keystore.base64\`)"
+              echo "- **Signing SHA-256:** \`${CERT_SHA256}\`"
+              echo "- **In-Place Updates:** Matches AI Studio & prior GitHub releases using \`debug.keystore.base64\`, preserving all user data without uninstalling."
+              echo "- **Google Play Console:** Add \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in **Settings -> Secrets and variables -> Actions** before Play Store publishing."
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::No signing keystore available."
+            echo "::error::Cannot sign release with a random throwaway key because Android blocks in-place APK updates when certificates change. Commit debug.keystore.base64 or configure ANDROID_KEYSTORE_BASE64 and STORE_PASSWORD in GitHub Secrets."
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
             echo "signing_mode=none" >> "$GITHUB_OUTPUT"
             exit 1
@@ -157,12 +173,25 @@ jobs:
           fi
           gradle :app:assembleRelease :app:bundleRelease --no-daemon
 
-      - name: Verify Release APK Signature (Play Protect v2/v3 Check)
+      - name: Verify Release APK Signature & Upgrade Compatibility
         if: steps.keystore.outputs.has_keystore == 'true'
+        env:
+          SIGNING_MODE: ${{ steps.keystore.outputs.signing_mode }}
+          EXPECTED_SHA256: ${{ steps.keystore.outputs.cert_sha256 }}
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          if [ "$SIGNING_MODE" = "project-keystore" ]; then
+            REL_DIGEST=$("$BUILD_TOOLS/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "SHA-256 digest:" | head -n 1 | awk '{print $NF}')
+            DBG_DIGEST=$("$BUILD_TOOLS/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep "SHA-256 digest:" | head -n 1 | awk '{print $NF}')
+            echo "Release SHA-256: $REL_DIGEST"
+            echo "Debug   SHA-256: $DBG_DIGEST"
+            if [ "$REL_DIGEST" != "$DBG_DIGEST" ]; then
+              echo "::error::Signing certificate mismatch between debug and release APKs!"
+              exit 1
+            fi
+          fi
 
       - name: Stage Versioned Release Files
         if: steps.keystore.outputs.has_keystore == 'true'

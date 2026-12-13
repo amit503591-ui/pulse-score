@@ -17,16 +17,23 @@ import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.TeamRepository
 import com.example.data.repository.WeatherRepository
+import com.example.games.BlackjackEngine
+import com.example.games.BlackjackPhase
 import com.example.games.CardSuit
 import com.example.games.ChessColor
 import com.example.games.ChessEngine
 import com.example.games.ChessMove
 import com.example.games.ChessStatus
 import com.example.games.Direction2048
+import com.example.games.FreeCellEngine
+import com.example.games.FreeCellSelection
 import com.example.games.Game2048Engine
 import com.example.games.PlayingCard
 import com.example.games.SlidingPuzzleEngine
 import com.example.games.SolitaireEngine
+import com.example.games.SpiderDifficulty
+import com.example.games.SpiderSolitaireEngine
+import com.example.games.SpiderState
 import com.example.games.SudokuDifficulty
 import com.example.games.SudokuEngine
 import com.example.ui.components.CricketFieldPreset
@@ -442,5 +449,152 @@ class ExampleUnitTest {
         val sixDist = kotlin.math.hypot(sixTarget.endX - 0.50f, sixTarget.endY - 0.50f)
         val fourDist = kotlin.math.hypot(fourTarget.endX - 0.50f, fourTarget.endY - 0.50f)
         assertTrue(sixDist > fourDist)
+    }
+
+    @Test
+    fun cricketDetailedScorecardParsesBattingBowlingExtrasAndFow() {
+        val sampleEvent = CricketJsonParser.parseScoreboardJson(
+            rawJson = """
+                {
+                  "sports": [{
+                    "leagues": [{
+                      "id": "8048",
+                      "name": "IPL Cricket",
+                      "events": [{
+                        "id": "9991",
+                        "name": "MI vs CSK",
+                        "shortName": "MI vs CSK",
+                        "date": "2026-04-12T14:00:00Z",
+                        "status": "in",
+                        "competitors": [
+                          { "id": "1", "homeAway": "home", "displayName": "Mumbai Indians", "abbreviation": "MI", "score": "188/4 (18.4 ov)" },
+                          { "id": "2", "homeAway": "away", "displayName": "Chennai Super Kings", "abbreviation": "CSK", "score": "195/6 (20.0 ov)" }
+                        ]
+                      }]
+                    }]
+                  }]
+                }
+            """.trimIndent(),
+            leagueResolver = { SportsLeague.IPL },
+            formatStartTime = { "7:30 PM" }
+        ).first()
+
+        val summaryJson = """
+            {
+              "innings": [
+                {
+                  "team": { "displayName": "Chennai Super Kings", "abbreviation": "CSK" },
+                  "description": "CSK 1st Innings",
+                  "runs": 195,
+                  "wickets": 6,
+                  "overs": "20.0",
+                  "extras": { "total": 11, "wides": 7, "legByes": 4 },
+                  "batting": [
+                    { "playerName": "Ruturaj Gaikwad", "dismissal": "c Rohit b Bumrah", "runs": 68, "balls": 42, "fours": 7, "sixes": 3 },
+                    { "playerName": "MS Dhoni", "dismissal": "not out", "runs": 32, "balls": 14, "fours": 2, "sixes": 3, "isNotOut": true }
+                  ],
+                  "bowling": [
+                    { "playerName": "Jasprit Bumrah", "overs": "4.0", "maidens": 0, "runs": 24, "wickets": 3 }
+                  ],
+                  "fallOfWickets": [
+                    { "wicketNumber": 1, "runs": 82, "playerName": "Gaikwad", "overs": "9.4" }
+                  ],
+                  "didNotBat": ["Matheesha Pathirana"]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = CricketJsonParser.parseCricketSummaryJson(summaryJson, sampleEvent) { "7:30 PM" }
+        assertNotNull(parsed)
+        assertEquals(1, parsed!!.cricketScorecards.size)
+        val card = parsed.cricketScorecards.first()
+        assertEquals("CSK", card.teamAbbr)
+        assertEquals("195/6", card.totalScore)
+        assertEquals("20.0 ov", card.overs)
+        assertTrue(card.extras.contains("11"))
+        assertEquals(2, card.battingRows.size)
+        assertEquals("Ruturaj Gaikwad", card.battingRows[0].playerName)
+        assertEquals("161.9", card.battingRows[0].strikeRate)
+        assertTrue(card.battingRows[1].isNotOut)
+        assertEquals(1, card.bowlingRows.size)
+        assertEquals("Jasprit Bumrah", card.bowlingRows[0].playerName)
+        assertEquals("6.00", card.bowlingRows[0].economy)
+        assertEquals(1, card.fallOfWickets.size)
+        assertEquals(listOf("Matheesha Pathirana"), card.didNotBat)
+    }
+
+    @Test
+    fun blackjackEvaluatesSoftAndHardAcesAndResolvesHands() {
+        val soft21 = listOf(
+            PlayingCard(CardSuit.SPADES, 1, true),
+            PlayingCard(CardSuit.HEARTS, 13, true)
+        )
+        assertEquals(21, BlackjackEngine.evaluateHand(soft21))
+        assertTrue(BlackjackEngine.isBlackjack(soft21))
+
+        val adjustedAce = listOf(
+            PlayingCard(CardSuit.SPADES, 1, true),
+            PlayingCard(CardSuit.CLUBS, 9, true),
+            PlayingCard(CardSuit.DIAMONDS, 8, true)
+        )
+        assertEquals(18, BlackjackEngine.evaluateHand(adjustedAce))
+
+        val dealt = BlackjackEngine.deal(BlackjackEngine.newTable(Random(7)), Random(7))
+        assertEquals(2, dealt.playerHand.size)
+        assertEquals(2, dealt.dealerHand.size)
+        val finished = if (dealt.phase == BlackjackPhase.PLAYER_TURN) {
+            BlackjackEngine.stand(dealt, Random(7))
+        } else {
+            dealt
+        }
+        assertEquals(BlackjackPhase.ROUND_OVER, finished.phase)
+    }
+
+    @Test
+    fun freeCellDeals52UniqueCardsAndSupportsFreeCellMoves() {
+        val state = FreeCellEngine.newGame(Random(55))
+        val all = state.tableau.flatten()
+        assertEquals(52, all.size)
+        assertEquals(52, all.map { it.suit to it.rank }.toSet().size)
+        assertEquals(8, state.tableau.size)
+        assertEquals(4, state.emptyFreeCellCount)
+
+        val col0Last = state.tableau[0].lastIndex
+        val movedToCell = FreeCellEngine.moveToFreeCell(
+            state,
+            FreeCellSelection.Tableau(0, col0Last),
+            0
+        )
+        assertNotNull(movedToCell)
+        assertEquals(3, movedToCell!!.emptyFreeCellCount)
+        assertEquals(state.tableau[0].last(), movedToCell.freeCells[0])
+    }
+
+    @Test
+    fun spiderSolitaireDeals104CardsAndAutoClearsCompletedKingToAceRun() {
+        val state = SpiderSolitaireEngine.newGame(SpiderDifficulty.ONE_SUIT, Random(88))
+        val totalCards = state.stock.size + state.tableau.sumOf { it.size }
+        assertEquals(104, totalCards)
+        assertEquals(50, state.stock.size)
+        assertEquals(5, state.dealsRemaining)
+
+        val dealt = SpiderSolitaireEngine.dealRowFromStock(state)
+        assertNotNull(dealt)
+        assertEquals(40, dealt!!.stock.size)
+        assertEquals(4, dealt.dealsRemaining)
+
+        // Verify automatic K -> A same-suit run clearing
+        val fullRun = (13 downTo 1).map { r -> PlayingCard(CardSuit.SPADES, r, faceUp = true) }
+        val almostDone = SpiderState(
+            difficulty = SpiderDifficulty.ONE_SUIT,
+            stock = emptyList(),
+            tableau = listOf(fullRun) + List(9) { emptyList() },
+            completedRuns = 0
+        )
+        val cleared = SpiderSolitaireEngine.clearCompletedRuns(almostDone)
+        assertEquals(1, cleared.completedRuns)
+        assertTrue(cleared.tableau[0].isEmpty())
+        assertEquals(600, cleared.score)
     }
 }

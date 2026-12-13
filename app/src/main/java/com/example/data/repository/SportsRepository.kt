@@ -1,12 +1,15 @@
 package com.example.data.repository
 
 import com.example.data.model.ApiEndpointHealth
+import com.example.data.model.CricketInningsScorecard
 import com.example.data.model.DateFilterOption
 import com.example.data.model.MatchDetail
 import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
 import com.example.data.model.NewsArticle
+import com.example.data.model.PlayerBoxscoreRow
+import com.example.data.model.PlayerBoxscoreTable
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
@@ -18,6 +21,7 @@ import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnCompetitionDto
 import com.example.data.remote.EspnCompetitorDto
 import com.example.data.remote.EspnEventDto
+import com.example.data.remote.EspnSummaryResponse
 import com.example.data.remote.SportsDbCricketEventDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -478,23 +482,70 @@ class SportsRepository(
         }
     }
 
-    suspend fun fetchNews(leagues: List<SportsLeague>): NewsFetchResult = withContext(Dispatchers.IO) {
-        val targetLeagues = leagues.ifEmpty { listOf(SportsLeague.NBA, SportsLeague.NFL, SportsLeague.PREMIER_LEAGUE) }
+    suspend fun fetchNews(
+        leagues: List<SportsLeague>,
+        includeAllSportsWire: Boolean = false
+    ): NewsFetchResult = withContext(Dispatchers.IO) {
+        // When "All Sports" is active, pull breaking stories across EVERY major global sport including Cricket
+        val targetLeagues = if (includeAllSportsWire) {
+            listOf(
+                SportsLeague.ICC_CRICKET,
+                SportsLeague.PREMIER_LEAGUE,
+                SportsLeague.CHAMPIONS_LEAGUE,
+                SportsLeague.NBA,
+                SportsLeague.NFL,
+                SportsLeague.MLB,
+                SportsLeague.ATP_TENNIS,
+                SportsLeague.FORMULA_1,
+                SportsLeague.UFC,
+                SportsLeague.PGA_GOLF,
+                SportsLeague.NHL,
+                SportsLeague.RUGBY
+            )
+        } else {
+            leagues.ifEmpty {
+                listOf(
+                    SportsLeague.ICC_CRICKET,
+                    SportsLeague.PREMIER_LEAGUE,
+                    SportsLeague.NBA,
+                    SportsLeague.NFL,
+                    SportsLeague.MLB,
+                    SportsLeague.ATP_TENNIS,
+                    SportsLeague.FORMULA_1,
+                    SportsLeague.UFC
+                )
+            }
+        }
+
         val includesCricket = targetLeagues.any { it.category == SportCategory.CRICKET }
         val nonCricketNewsLeagues = targetLeagues.filter { it.category != SportCategory.CRICKET }
+        val perFeedLimit = if (targetLeagues.size > 6) 10 else 18
 
         val newsResults = coroutineScope {
             val standardJobs = nonCricketNewsLeagues.map { league ->
                 async {
-                    try {
+                    val primaryArticles = runCatching {
                         val response = api.getNews(
                             sport = league.sportPath,
                             league = league.leaguePath,
-                            limit = 16
+                            limit = perFeedLimit
                         )
-                        Pair(mapNewsArticles(response.articles.orEmpty(), league), true)
-                    } catch (_: Exception) {
-                        Pair(emptyList<NewsArticle>(), false)
+                        mapNewsArticles(response.articles.orEmpty(), league)
+                    }.getOrNull()
+
+                    if (!primaryArticles.isNullOrEmpty()) {
+                        Pair(primaryArticles, true)
+                    } else {
+                        // Automatic sport-wide fallback (e.g., soccer/news, tennis/news, racing/news, rugby/news)
+                        runCatching {
+                            val fallbackResp = api.getSportNews(
+                                sport = league.sportPath,
+                                limit = perFeedLimit
+                            )
+                            Pair(mapNewsArticles(fallbackResp.articles.orEmpty(), league), true)
+                        }.getOrElse {
+                            Pair(emptyList<NewsArticle>(), primaryArticles != null)
+                        }
                     }
                 }
             }
@@ -504,12 +555,19 @@ class SportsRepository(
                     ?: SportsLeague.ICC_CRICKET
                 listOf(
                     async {
-                        try {
-                            val response = api.getGlobalCricketNews(limit = 20)
-                            Pair(mapNewsArticles(response.articles.orEmpty(), primaryCricketLeague), true)
-                        } catch (_: Exception) {
-                            Pair(emptyList<NewsArticle>(), false)
-                        }
+                        val webArticles = runCatching {
+                            val response = api.getWebCricketNews(limit = 22)
+                            mapNewsArticles(response.articles.orEmpty(), primaryCricketLeague, classifyCricketLeague = true)
+                        }.getOrNull().orEmpty()
+
+                        val siteArticles = runCatching {
+                            val response = api.getGlobalCricketNews(limit = 22)
+                            mapNewsArticles(response.articles.orEmpty(), primaryCricketLeague, classifyCricketLeague = true)
+                        }.getOrNull().orEmpty()
+
+                        val combined = (webArticles + siteArticles)
+                            .distinctBy { it.headline.lowercase(Locale.US) }
+                        Pair(combined, combined.isNotEmpty() || webArticles.isNotEmpty() || siteArticles.isNotEmpty())
                     }
                 )
             } else {
@@ -523,7 +581,7 @@ class SportsRepository(
             .distinctBy { it.headline.lowercase(Locale.US) }
             .sortedByDescending { parseIsoTimestamp(it.publishedIso) ?: 0L }
 
-        val anySucceeded = newsResults.any { it.second }
+        val anySucceeded = newsResults.any { it.second } || deduped.isNotEmpty()
         NewsFetchResult(
             articles = deduped,
             fetchedAtFormatted = formatCurrentTime(),
@@ -534,14 +592,20 @@ class SportsRepository(
 
     private fun mapNewsArticles(
         dtos: List<com.example.data.remote.EspnArticleDto>,
-        league: SportsLeague
+        league: SportsLeague,
+        classifyCricketLeague: Boolean = false
     ): List<NewsArticle> {
         return dtos.mapIndexedNotNull { idx, dto ->
             val headline = dto.headline?.trim().orEmpty()
             if (headline.isBlank()) return@mapIndexedNotNull null
+            val resolvedLeague = if (classifyCricketLeague) {
+                resolveCricketLeagueByName("$headline ${dto.description.orEmpty()}")
+            } else {
+                league
+            }
             val id = dto.id
                 ?: dto.dataSourceIdentifier
-                ?: "${league.id}_${headline.hashCode()}_$idx"
+                ?: "${resolvedLeague.id}_${headline.hashCode()}_$idx"
             val published = dto.published ?: dto.lastModified.orEmpty()
             val bestImage = dto.images.orEmpty()
                 .firstOrNull { !it.url.isNullOrBlank() }?.url
@@ -553,13 +617,13 @@ class SportsRepository(
 
             NewsArticle(
                 id = id,
-                league = league,
+                league = resolvedLeague,
                 headline = headline,
                 description = dto.description?.trim().orEmpty(),
                 publishedIso = published,
                 relativeTime = formatRelativeTime(published),
                 byline = dto.byline?.trim().takeUnless { it.isNullOrBlank() }
-                    ?: "${league.displayName} Wire",
+                    ?: "${resolvedLeague.displayName} Wire",
                 imageUrl = bestImage,
                 webUrl = dto.links?.web?.href,
                 tags = tags
@@ -740,14 +804,29 @@ class SportsRepository(
                     fallbackTempF = summary.gameInfo?.weather?.temperature
                 )
 
-                val awayLeaderNames = leaders
-                    .filter { it.teamAbbreviation.equals(enrichedEvent.awayTeam.abbreviation, ignoreCase = true) }
-                    .map { it.playerName }
+                val playerBoxscores = extractPlayerBoxscores(summary, enrichedEvent)
+
+                val awayBoxNames = playerBoxscores
+                    .filter { it.teamAbbr.equals(enrichedEvent.awayTeam.abbreviation, ignoreCase = true) }
+                    .flatMap { t -> t.rows.map { it.playerName } }
                     .distinct()
-                val homeLeaderNames = leaders
-                    .filter { it.teamAbbreviation.equals(enrichedEvent.homeTeam.abbreviation, ignoreCase = true) }
-                    .map { it.playerName }
+                val homeBoxNames = playerBoxscores
+                    .filter { it.teamAbbr.equals(enrichedEvent.homeTeam.abbreviation, ignoreCase = true) }
+                    .flatMap { t -> t.rows.map { it.playerName } }
                     .distinct()
+
+                val awayLeaderNames = awayBoxNames.ifEmpty {
+                    leaders
+                        .filter { it.teamAbbreviation.equals(enrichedEvent.awayTeam.abbreviation, ignoreCase = true) }
+                        .map { it.playerName }
+                        .distinct()
+                }
+                val homeLeaderNames = homeBoxNames.ifEmpty {
+                    leaders
+                        .filter { it.teamAbbreviation.equals(enrichedEvent.homeTeam.abbreviation, ignoreCase = true) }
+                        .map { it.playerName }
+                        .distinct()
+                }
 
                 MatchDetail(
                     event = enrichedEvent,
@@ -757,10 +836,118 @@ class SportsRepository(
                     keyPlays = keyPlays,
                     leaders = leaders,
                     awayLineup = awayLeaderNames,
-                    homeLineup = homeLeaderNames
+                    homeLineup = homeLeaderNames,
+                    playerBoxscores = playerBoxscores
                 )
             }
         }
+
+    private fun extractPlayerBoxscores(
+        summary: EspnSummaryResponse,
+        event: SportEvent
+    ): List<PlayerBoxscoreTable> {
+        val tables = mutableListOf<PlayerBoxscoreTable>()
+
+        // 1. Standard ESPN `boxscore.players` (NBA, NFL, MLB, NHL, College Sports)
+        summary.boxscore?.players.orEmpty().forEachIndexed { gIdx, group ->
+            val teamName = group.team?.shortDisplayName
+                ?: group.team?.displayName
+                ?: if (gIdx % 2 == 0) event.awayTeam.shortName else event.homeTeam.shortName
+            val teamAbbr = group.team?.abbreviation
+                ?: if (gIdx % 2 == 0) event.awayTeam.abbreviation else event.homeTeam.abbreviation
+
+            group.statistics.orEmpty().forEachIndexed { sIdx, statCat ->
+                val headers = statCat.labels.orEmpty()
+                    .ifEmpty { statCat.names.orEmpty() }
+                    .map { it.uppercase(Locale.US) }
+                val rows = statCat.athletes.orEmpty()
+                    .filter { it.didNotPlay != true }
+                    .mapNotNull { entry ->
+                        val name = entry.athlete?.shortName ?: entry.athlete?.displayName ?: return@mapNotNull null
+                        val stats = entry.stats.orEmpty()
+                        if (stats.isEmpty()) return@mapNotNull null
+                        PlayerBoxscoreRow(
+                            playerName = name,
+                            position = entry.athlete?.position?.abbreviation.orEmpty(),
+                            stats = stats,
+                            isStarter = entry.starter == true
+                        )
+                    }
+                if (rows.isNotEmpty() && headers.isNotEmpty()) {
+                    tables.add(
+                        PlayerBoxscoreTable(
+                            id = "pbox_${gIdx}_${sIdx}_$teamAbbr",
+                            teamName = teamName,
+                            teamAbbr = teamAbbr,
+                            categoryTitle = statCat.text?.takeIf { it.isNotBlank() }
+                                ?: statCat.name?.replaceFirstChar { it.titlecase(Locale.US) }
+                                ?: "Box Score",
+                            headers = headers,
+                            rows = rows
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Fallback to ESPN `rosters` (Soccer / Football lineups & player match stats)
+        if (tables.isEmpty()) {
+            summary.rosters.orEmpty().forEachIndexed { rIdx, rosterTeam ->
+                val teamName = rosterTeam.team?.shortDisplayName
+                    ?: rosterTeam.team?.displayName
+                    ?: if (rosterTeam.homeAway.equals("home", true)) event.homeTeam.shortName else event.awayTeam.shortName
+                val teamAbbr = rosterTeam.team?.abbreviation
+                    ?: if (rosterTeam.homeAway.equals("home", true)) event.homeTeam.abbreviation else event.awayTeam.abbreviation
+                val roster = rosterTeam.roster.orEmpty()
+                if (roster.isEmpty()) return@forEachIndexed
+
+                val sampleStatLabels = roster.flatMap { it.stats.orEmpty() }
+                    .mapNotNull { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name?.takeIf { n -> n.isNotBlank() } }
+                    .distinct()
+                    .take(5)
+                val headers = if (sampleStatLabels.isNotEmpty()) {
+                    listOf("#") + sampleStatLabels.map { it.take(5).uppercase(Locale.US) }
+                } else {
+                    listOf("#", "POS", "ROLE")
+                }
+
+                val rows = roster.mapNotNull { entry ->
+                    val name = entry.athlete?.shortName ?: entry.athlete?.displayName ?: return@mapNotNull null
+                    val pos = entry.position?.abbreviation ?: entry.athlete?.position?.abbreviation.orEmpty()
+                    val jersey = entry.jersey ?: "-"
+                    val statsList = if (sampleStatLabels.isNotEmpty()) {
+                        val map = entry.stats.orEmpty().associate {
+                            (it.label ?: it.name.orEmpty()) to (it.displayValue ?: "0")
+                        }
+                        listOf(jersey) + sampleStatLabels.map { lbl -> map[lbl] ?: "0" }
+                    } else {
+                        listOf(jersey, pos.ifBlank { "-" }, if (entry.starter == true) "XI" else "SUB")
+                    }
+                    PlayerBoxscoreRow(
+                        playerName = name,
+                        position = pos,
+                        stats = statsList,
+                        isStarter = entry.starter == true
+                    )
+                }
+
+                if (rows.isNotEmpty()) {
+                    tables.add(
+                        PlayerBoxscoreTable(
+                            id = "roster_${rIdx}_$teamAbbr",
+                            teamName = teamName,
+                            teamAbbr = teamAbbr,
+                            categoryTitle = "Lineup & Stats",
+                            headers = headers,
+                            rows = rows
+                        )
+                    )
+                }
+            }
+        }
+
+        return tables
+    }
 
     private suspend fun fetchCricketMatchDetail(fallbackEvent: SportEvent): MatchDetail {
         val candidateSeriesIds = listOfNotNull(
@@ -795,7 +982,8 @@ class SportsRepository(
                         keyPlays = parsed.keyPlays,
                         leaders = parsed.leaders,
                         awayLineup = parsed.awayLineup,
-                        homeLineup = parsed.homeLineup
+                        homeLineup = parsed.homeLineup,
+                        cricketScorecards = parsed.cricketScorecards
                     )
                 }
             }
@@ -817,6 +1005,25 @@ class SportsRepository(
             fallbackTempF = null
         )
 
+        val fallbackScorecards = listOf(refreshedFromHeader.awayTeam, refreshedFromHeader.homeTeam)
+            .mapIndexedNotNull { idx, team ->
+                if (team.score == "-" || team.score.isBlank()) return@mapIndexedNotNull null
+                val overs = Regex("\\(([^)]*ov[^)]*)\\)", RegexOption.IGNORE_CASE)
+                    .find(team.score)?.groupValues?.getOrNull(1).orEmpty()
+                val cleanScore = team.score.substringBefore("(").trim().ifBlank { team.score }
+                CricketInningsScorecard(
+                    id = "hdr_${idx}_${team.abbreviation}",
+                    title = "${team.shortName} Innings",
+                    teamAbbr = team.abbreviation,
+                    totalScore = cleanScore,
+                    overs = overs,
+                    runRate = "",
+                    extras = "",
+                    battingRows = emptyList(),
+                    bowlingRows = emptyList()
+                )
+            }
+
         return MatchDetail(
             event = refreshedFromHeader,
             attendance = null,
@@ -836,7 +1043,8 @@ class SportsRepository(
                     )
                 }
             ),
-            leaders = emptyList()
+            leaders = emptyList(),
+            cricketScorecards = fallbackScorecards
         )
     }
 

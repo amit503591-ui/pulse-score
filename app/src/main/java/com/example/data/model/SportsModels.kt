@@ -339,6 +339,56 @@ data class VenueWeather(
         get() = ((temperatureC * 9.0 / 5.0) + 32.0).toInt()
 }
 
+data class BattingScoreRow(
+    val playerName: String,
+    val dismissal: String,
+    val runs: String,
+    val balls: String,
+    val fours: String,
+    val sixes: String,
+    val strikeRate: String,
+    val isNotOut: Boolean = false
+)
+
+data class BowlingScoreRow(
+    val playerName: String,
+    val overs: String,
+    val maidens: String,
+    val runs: String,
+    val wickets: String,
+    val economy: String
+)
+
+data class CricketInningsScorecard(
+    val id: String,
+    val title: String,
+    val teamAbbr: String,
+    val totalScore: String,
+    val overs: String,
+    val runRate: String,
+    val extras: String,
+    val battingRows: List<BattingScoreRow>,
+    val bowlingRows: List<BowlingScoreRow>,
+    val fallOfWickets: List<String> = emptyList(),
+    val didNotBat: List<String> = emptyList()
+)
+
+data class PlayerBoxscoreRow(
+    val playerName: String,
+    val position: String,
+    val stats: List<String>,
+    val isStarter: Boolean = false
+)
+
+data class PlayerBoxscoreTable(
+    val id: String,
+    val teamName: String,
+    val teamAbbr: String,
+    val categoryTitle: String,
+    val headers: List<String>,
+    val rows: List<PlayerBoxscoreRow>
+)
+
 data class MatchDetail(
     val event: SportEvent,
     val attendance: Int?,
@@ -347,7 +397,9 @@ data class MatchDetail(
     val keyPlays: List<MatchPlayItem>,
     val leaders: List<MatchLeaderItem>,
     val awayLineup: List<String> = emptyList(),
-    val homeLineup: List<String> = emptyList()
+    val homeLineup: List<String> = emptyList(),
+    val cricketScorecards: List<CricketInningsScorecard> = emptyList(),
+    val playerBoxscores: List<PlayerBoxscoreTable> = emptyList()
 )
 
 data class ApiEndpointHealth(
@@ -373,5 +425,8 @@ data class GameHighScores(
     val bestPuzzleMoves: Int = 0,
     val sudokuWins: Int = 0,
     val chessWins: Int = 0,
-    val solitaireWins: Int = 0
+    val solitaireWins: Int = 0,
+    val blackjackWins: Int = 0,
+    val freeCellWins: Int = 0,
+    val spiderWins: Int = 0
 )

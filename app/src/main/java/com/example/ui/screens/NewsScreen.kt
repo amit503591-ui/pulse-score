@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.model.NewsArticle
+import com.example.data.model.SportCategory
 import com.example.data.model.SportsLeague
 import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.EmptyStatePanel
@@ -88,6 +89,7 @@ fun NewsScreen(
     uiState: PulseUiState,
     isDarkTheme: Boolean,
     onToggleDayNight: () -> Unit,
+    onSelectCategory: (SportCategory) -> Unit = {},
     onSelectLeague: (SportsLeague?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -216,22 +218,22 @@ fun NewsScreen(
                 )
             }
 
-            // League Filter Strip
-            item(key = "news_league_chips") {
+            // Sport Category Filter Strip (All Sports, Cricket, Football, NBA, NFL, MLB, Tennis, F1, UFC, Golf, Hockey, Rugby)
+            item(key = "news_sport_category_chips") {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 8.dp),
+                        .padding(top = 12.dp, bottom = 4.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item(key = "top_stories") {
-                        val selected = uiState.selectedNewsLeague == null
+                    items(SportCategory.entries, key = { "news_cat_${it.name}" }) { category ->
+                        val selected = uiState.selectedNewsCategory == category && uiState.selectedNewsLeague == null
                         FilterChip(
                             selected = selected,
-                            onClick = { onSelectLeague(null) },
-                            modifier = Modifier.testTag("news_chip_top"),
-                            label = { Text("Top Stories", style = MaterialTheme.typography.labelLarge) },
+                            onClick = { onSelectCategory(category) },
+                            modifier = Modifier.testTag("news_cat_${category.name.lowercase()}"),
+                            label = { Text(category.label, style = MaterialTheme.typography.labelLarge) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -245,7 +247,55 @@ fun NewsScreen(
                             )
                         )
                     }
-                    items(SportsLeague.entries, key = { "news_${it.id}" }) { league ->
+                }
+            }
+
+            // League Filter Strip (scoped to selected sport category or all global leagues)
+            item(key = "news_league_chips") {
+                val visibleLeagues = remember(uiState.selectedNewsCategory) {
+                    if (uiState.selectedNewsCategory == SportCategory.ALL) {
+                        SportsLeague.entries
+                    } else {
+                        SportsLeague.entries.filter { it.category == uiState.selectedNewsCategory }
+                    }
+                }
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "top_stories") {
+                        val selected = uiState.selectedNewsLeague == null
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectLeague(null) },
+                            modifier = Modifier.testTag("news_chip_top"),
+                            label = {
+                                Text(
+                                    text = if (uiState.selectedNewsCategory == SportCategory.ALL) {
+                                        "All Events"
+                                    } else {
+                                        "All ${uiState.selectedNewsCategory.label}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                                containerColor = pulseColors.cardSurface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = pulseColors.cardBorder
+                            )
+                        )
+                    }
+                    items(visibleLeagues, key = { "news_${it.id}" }) { league ->
                         val selected = uiState.selectedNewsLeague == league
                         FilterChip(
                             selected = selected,
@@ -258,11 +308,11 @@ fun NewsScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text(league.shortLabel, style = MaterialTheme.typography.labelLarge) },
+                            label = { Text(league.shortLabel, style = MaterialTheme.typography.labelMedium) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondary,
                                 containerColor = pulseColors.cardSurface,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 iconColor = MaterialTheme.colorScheme.onSurfaceVariant

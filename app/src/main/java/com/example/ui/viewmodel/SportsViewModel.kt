@@ -87,7 +87,8 @@ data class PulseUiState(
     val endpointHealth: List<ApiEndpointHealth> = emptyList(),
     val secondsUntilNextSync: Int = 30,
 
-    val selectedNewsLeague: SportsLeague? = null, // null = Top Stories across pinned
+    val selectedNewsCategory: SportCategory = SportCategory.ALL,
+    val selectedNewsLeague: SportsLeague? = null, // null = All Sports Wire or All in News Category
     val newsSearchQuery: String = "",
     val articles: List<NewsArticle> = emptyList(),
     val isLoadingNews: Boolean = true,
@@ -150,6 +151,7 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
 
     private var pollingJob: Job? = null
     private var scoresFetchJob: Job? = null
+    private var newsFetchJob: Job? = null
     private var detailPollingJob: Job? = null
     private var playerSearchJob: Job? = null
     private var playerProfileJob: Job? = null
@@ -295,11 +297,27 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun selectNewsCategory(category: SportCategory) {
+        if (_uiState.value.selectedNewsCategory == category && _uiState.value.selectedNewsLeague == null) return
+        _uiState.update {
+            it.copy(
+                selectedNewsCategory = category,
+                selectedNewsLeague = null,
+                articles = emptyList(),
+                isLoadingNews = true,
+                newsError = null
+            )
+        }
+        refreshNews(silent = false)
+    }
+
     fun selectNewsLeague(league: SportsLeague?) {
         if (_uiState.value.selectedNewsLeague == league) return
         _uiState.update {
             it.copy(
                 selectedNewsLeague = league,
+                selectedNewsCategory = league?.category ?: it.selectedNewsCategory,
+                articles = emptyList(),
                 isLoadingNews = true,
                 newsError = null
             )
@@ -312,7 +330,8 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshNews(silent: Boolean = false) {
-        viewModelScope.launch {
+        newsFetchJob?.cancel()
+        newsFetchJob = viewModelScope.launch {
             val current = _uiState.value
             if (!silent) {
                 _uiState.update {
@@ -323,8 +342,16 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
-            val leagues = resolveTargetLeagues(current.selectedNewsLeague)
-            val result = repository.fetchNews(leagues)
+            val fetchAllSports = current.selectedNewsLeague == null && current.selectedNewsCategory == SportCategory.ALL
+            val leagues = if (fetchAllSports) {
+                emptyList()
+            } else {
+                resolveTargetLeagues(current.selectedNewsLeague, current.selectedNewsCategory)
+            }
+            val result = repository.fetchNews(
+                leagues = leagues,
+                includeAllSportsWire = fetchAllSports
+            )
             _uiState.update { state ->
                 state.copy(
                     articles = if (result.anySucceeded) result.articles else state.articles,
@@ -482,6 +509,24 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     fun recordSolitaireWin() {
         viewModelScope.launch {
             preferencesRepo.incrementSolitaireWins()
+        }
+    }
+
+    fun recordBlackjackWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementBlackjackWins()
+        }
+    }
+
+    fun recordFreeCellWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementFreeCellWins()
+        }
+    }
+
+    fun recordSpiderWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementSpiderWins()
         }
     }
 

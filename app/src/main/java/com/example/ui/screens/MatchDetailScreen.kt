@@ -56,9 +56,11 @@ import com.example.R
 import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
+import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.data.model.TeamCompetitor
 import com.example.data.model.TeamStatRow
+import com.example.ui.components.DetailedScorecardSection
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.Minion3DArena
@@ -180,18 +182,18 @@ fun MatchDetailScreen(
                 }
             }
 
-            // Linescore Table (if available)
-            if (previewEvent.awayTeam.lineScores.isNotEmpty() && previewEvent.homeTeam.lineScores.isNotEmpty()) {
+            // Linescore / Innings Summary Table (if available)
+            if (previewEvent.awayTeam.lineScores.isNotEmpty() || previewEvent.homeTeam.lineScores.isNotEmpty()) {
                 item(key = "linescore") {
                     LineScoreCard(event = previewEvent)
                 }
             }
 
-            // Segmented Tabs: 2D Live Field, Team Stats, Key Plays, Overview
+            // Segmented Tabs: Detailed Scorecard, 2D Live Field, Key Plays, Overview
             item(key = "detail_tabs") {
                 val tabs = listOf(
+                    "Scorecard",
                     "2D Field",
-                    "Stats",
                     "Plays",
                     "Info"
                 )
@@ -264,6 +266,54 @@ fun MatchDetailScreen(
                     val detail = detailState.detail
                     when (selectedTab) {
                         0 -> {
+                            val hasScorecardData = detail.cricketScorecards.isNotEmpty() ||
+                                detail.playerBoxscores.isNotEmpty() ||
+                                detail.teamStats.isNotEmpty()
+
+                            if (!hasScorecardData) {
+                                item(key = "no_scorecard") {
+                                    EmptyStatePanel(
+                                        title = "Scorecard Pending Start",
+                                        subtitle = "Full batting/bowling scorecards and player box scores will populate automatically once the match begins."
+                                    )
+                                }
+                            } else {
+                                if (detail.cricketScorecards.isNotEmpty() || detail.playerBoxscores.isNotEmpty()) {
+                                    item(key = "detailed_scorecard") {
+                                        DetailedScorecardSection(
+                                            detail = detail,
+                                            onPlayerClick = { playerName, teamAbbr ->
+                                                val matchedLeader = detail.leaders.firstOrNull {
+                                                    it.playerName.equals(playerName, ignoreCase = true)
+                                                }
+                                                onLeaderClick(
+                                                    matchedLeader ?: MatchLeaderItem(
+                                                        category = detail.event.league.category.label,
+                                                        playerName = playerName,
+                                                        position = "",
+                                                        teamAbbreviation = teamAbbr.ifBlank { detail.event.homeTeam.abbreviation },
+                                                        statLine = "",
+                                                        headshotUrl = null
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (detail.teamStats.isNotEmpty()) {
+                                    item(key = "stats_card") {
+                                        TeamStatsComparisonCard(
+                                            awayAbbr = detail.event.awayTeam.abbreviation,
+                                            homeAbbr = detail.event.homeTeam.abbreviation,
+                                            stats = detail.teamStats
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        1 -> {
                             item(key = "minion_3d_live") {
                                 Minion3DArena(
                                     awayAbbr = detail.event.awayTeam.abbreviation,
@@ -297,25 +347,6 @@ fun MatchDetailScreen(
                                         )
                                     }
                                 )
-                            }
-                        }
-
-                        1 -> {
-                            if (detail.teamStats.isEmpty()) {
-                                item(key = "no_stats") {
-                                    EmptyStatePanel(
-                                        title = "Stats Pending Kickoff",
-                                        subtitle = "Team statistics will populate automatically once the match begins."
-                                    )
-                                }
-                            } else {
-                                item(key = "stats_card") {
-                                    TeamStatsComparisonCard(
-                                        awayAbbr = detail.event.awayTeam.abbreviation,
-                                        homeAbbr = detail.event.homeTeam.abbreviation,
-                                        stats = detail.teamStats
-                                    )
-                                }
                             }
                         }
 
@@ -598,7 +629,9 @@ private fun MatchDetailHeroScoreboard(
 @Composable
 private fun LineScoreCard(event: SportEvent) {
     val pulseColors = LocalPulseColors.current
-    val periodsCount = maxOf(event.awayTeam.lineScores.size, event.homeTeam.lineScores.size).coerceAtMost(9)
+    val isCricketOrWide = event.league.category == SportCategory.CRICKET ||
+        event.awayTeam.lineScores.any { it.length > 5 } ||
+        event.homeTeam.lineScores.any { it.length > 5 }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -606,44 +639,85 @@ private fun LineScoreCard(event: SportEvent) {
         color = pulseColors.cardSurface,
         border = BorderStroke(1.dp, pulseColors.cardBorder)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (isCricketOrWide) {
+            // Clean Innings Breakdown layout for Cricket / long scores so columns never clip
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "TEAM",
-                    modifier = Modifier.weight(1.6f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "INNINGS SUMMARY",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
                 )
-                for (i in 1..periodsCount) {
+                listOf(event.awayTeam, event.homeTeam).forEach { team ->
+                    val summaryScore = team.lineScores.takeIf { it.isNotEmpty() }
+                        ?.joinToString("  &  ")
+                        ?: team.score
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = team.shortName,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = summaryScore,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = ScoreMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (team.isWinner) pulseColors.winHighlight else MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+            }
+        } else {
+            val periodsCount = maxOf(event.awayTeam.lineScores.size, event.homeTeam.lineScores.size).coerceIn(1, 9)
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = i.toString(),
-                        modifier = Modifier.weight(1f),
+                        text = "TEAM",
+                        modifier = Modifier.weight(1.6f),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    for (i in 1..periodsCount) {
+                        Text(
+                            text = i.toString(),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Text(
+                        text = "T",
+                        modifier = Modifier.weight(1.1f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.End
                     )
                 }
-                Text(
-                    text = "T",
-                    modifier = Modifier.weight(1.1f),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.End
+
+                LineScoreRow(
+                    abbr = event.awayTeam.abbreviation,
+                    scores = event.awayTeam.lineScores,
+                    periodsCount = periodsCount,
+                    total = event.awayTeam.score
+                )
+                LineScoreRow(
+                    abbr = event.homeTeam.abbreviation,
+                    scores = event.homeTeam.lineScores,
+                    periodsCount = periodsCount,
+                    total = event.homeTeam.score
                 )
             }
-
-            LineScoreRow(
-                abbr = event.awayTeam.abbreviation,
-                scores = event.awayTeam.lineScores,
-                periodsCount = periodsCount,
-                total = event.awayTeam.score
-            )
-            LineScoreRow(
-                abbr = event.homeTeam.abbreviation,
-                scores = event.homeTeam.lineScores,
-                periodsCount = periodsCount,
-                total = event.homeTeam.score
-            )
         }
     }
 }

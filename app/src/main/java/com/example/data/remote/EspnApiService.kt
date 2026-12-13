@@ -29,8 +29,24 @@ interface EspnApiService {
         @Query("limit") limit: Int = 25
     ): EspnNewsResponse
 
+    @GET("apis/site/v2/sports/{sport}/news")
+    suspend fun getSportNews(
+        @Path("sport") sport: String,
+        @Query("limit") limit: Int = 25
+    ): EspnNewsResponse
+
     @GET("apis/site/v2/sports/cricket/news")
     suspend fun getGlobalCricketNews(
+        @Query("region") region: String = "in",
+        @Query("lang") lang: String = "en",
+        @Query("limit") limit: Int = 25
+    ): EspnNewsResponse
+
+    @GET("https://site.web.api.espn.com/apis/site/v2/sports/cricket/news")
+    suspend fun getWebCricketNews(
+        @Query("region") region: String = "in",
+        @Query("lang") lang: String = "en",
+        @Query("contentorigin") contentOrigin: String = "espn",
         @Query("limit") limit: Int = 25
     ): EspnNewsResponse
 

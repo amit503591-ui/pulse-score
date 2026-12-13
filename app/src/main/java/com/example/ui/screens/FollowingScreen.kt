@@ -714,7 +714,7 @@ private fun AppUpdatesCard(
                                             tint = MaterialTheme.colorScheme.secondary
                                         )
                                         Text(
-                                            text = "Downloads the signed APK via your browser and installs directly over v${result.currentVersion} while keeping all saved leagues, articles & scores.",
+                                            text = "Downloads the consistently signed APK and installs directly over v${result.currentVersion} while preserving saved leagues, articles & scores. (If upgrading from an older test build with a different signature, uninstall once.)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

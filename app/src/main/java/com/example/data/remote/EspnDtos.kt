@@ -208,7 +208,8 @@ data class EspnSummaryResponse(
     val scoringPlays: List<EspnPlayDto>? = null,
     val plays: List<EspnPlayDto>? = null,
     val keyEvents: List<EspnKeyEventDto>? = null,
-    val leaders: List<EspnTeamLeadersGroupDto>? = null
+    val leaders: List<EspnTeamLeadersGroupDto>? = null,
+    val rosters: List<EspnRosterTeamDto>? = null
 )
 
 data class EspnSummaryHeaderDto(
@@ -228,7 +229,8 @@ data class EspnWeatherDto(
 )
 
 data class EspnBoxscoreDto(
-    val teams: List<EspnBoxscoreTeamDto>? = null
+    val teams: List<EspnBoxscoreTeamDto>? = null,
+    val players: List<EspnBoxscorePlayerGroupDto>? = null
 )
 
 data class EspnBoxscoreTeamDto(
@@ -241,6 +243,40 @@ data class EspnTeamStatDto(
     val name: String? = null,
     val displayValue: String? = null,
     val label: String? = null
+)
+
+data class EspnBoxscorePlayerGroupDto(
+    val team: EspnTeamDto? = null,
+    val statistics: List<EspnBoxscoreStatCategoryDto>? = null
+)
+
+data class EspnBoxscoreStatCategoryDto(
+    val name: String? = null,
+    val text: String? = null,
+    val labels: List<String>? = null,
+    val names: List<String>? = null,
+    val athletes: List<EspnBoxscoreAthleteRowDto>? = null
+)
+
+data class EspnBoxscoreAthleteRowDto(
+    val athlete: EspnAthleteDto? = null,
+    val starter: Boolean? = null,
+    val didNotPlay: Boolean? = null,
+    val stats: List<String>? = null
+)
+
+data class EspnRosterTeamDto(
+    val homeAway: String? = null,
+    val team: EspnTeamDto? = null,
+    val roster: List<EspnRosterPlayerDto>? = null
+)
+
+data class EspnRosterPlayerDto(
+    val starter: Boolean? = null,
+    @FlexibleString val jersey: String? = null,
+    val athlete: EspnAthleteDto? = null,
+    val position: EspnPositionDto? = null,
+    val stats: List<EspnTeamStatDto>? = null
 )
 
 data class EspnPlayDto(

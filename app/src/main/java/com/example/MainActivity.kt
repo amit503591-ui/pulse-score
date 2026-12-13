@@ -400,6 +400,7 @@ private fun PulseNavHost(
                 uiState = uiState,
                 isDarkTheme = isDarkTheme,
                 onToggleDayNight = { viewModel.toggleDayNightMode(isDarkTheme) },
+                onSelectCategory = viewModel::selectNewsCategory,
                 onSelectLeague = viewModel::selectNewsLeague,
                 onSearchQueryChange = viewModel::updateNewsSearchQuery,
                 onRefresh = { viewModel.refreshNews(silent = false) },
@@ -452,7 +453,10 @@ private fun PulseNavHost(
                 onRecordPuzzleMoves = viewModel::recordPuzzleMoves,
                 onRecordSudokuWin = viewModel::recordSudokuWin,
                 onRecordChessWin = viewModel::recordChessWin,
-                onRecordSolitaireWin = viewModel::recordSolitaireWin
+                onRecordSolitaireWin = viewModel::recordSolitaireWin,
+                onRecordBlackjackWin = viewModel::recordBlackjackWin,
+                onRecordFreeCellWin = viewModel::recordFreeCellWin,
+                onRecordSpiderWin = viewModel::recordSpiderWin
             )
         }
 

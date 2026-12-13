@@ -56,17 +56,21 @@ import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.Minion3DArena
+import com.example.ui.screens.games.BlackjackBoard
 import com.example.ui.screens.games.ChessBoard
+import com.example.ui.screens.games.FreeCellBoard
 import com.example.ui.screens.games.Game2048Board
 import com.example.ui.screens.games.SlidingPuzzleBoard
 import com.example.ui.screens.games.SolitaireBoard
+import com.example.ui.screens.games.SpiderSolitaireBoard
 import com.example.ui.screens.games.SudokuBoard
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
 
 private enum class ArcadeFilter(val label: String) {
     ALL("All Games"),
-    CLASSICS_2D("2D Classics"),
+    CARD_GAMES("Card Games"),
+    CLASSICS_2D("2D Puzzles"),
     SPORTS_3D("Sports & Live")
 }
 
@@ -75,17 +79,20 @@ private enum class ArcadeGameId(
     val subtitle: String,
     val icon: ImageVector,
     val testTag: String,
-    val isClassic2D: Boolean
+    val filterGroup: ArcadeFilter
 ) {
-    MINION_3D("2D Field", "Live Tactical", Icons.Rounded.AutoAwesome, "game_tab_minion3d", false),
-    CHESS("Chess", "vs AI & 2P", Icons.Rounded.Casino, "game_tab_chess", true),
-    GAME_2048("2048", "Merge Tiles", Icons.Rounded.Grid4x4, "game_tab_2048", true),
-    SUDOKU("Sudoku", "9×9 Logic", Icons.Rounded.GridOn, "game_tab_sudoku", true),
-    PUZZLE("Puzzle", "3×3 & 4×4", Icons.Rounded.Extension, "game_tab_puzzle", true),
-    SOLITAIRE("Solitaire", "Klondike", Icons.Rounded.Style, "game_tab_solitaire", true),
-    CRICKET("Cricket", "Super Over", Icons.Rounded.SportsCricket, "game_tab_cricket", false),
-    PENALTIES("Penalties", "5-Kick Duel", Icons.Rounded.SportsSoccer, "game_tab_penalty", false),
-    BASKETBALL("3-Pt Swish", "30s Contest", Icons.Rounded.SportsBasketball, "game_tab_basketball", false)
+    MINION_3D("2D Field", "Live Tactical", Icons.Rounded.AutoAwesome, "game_tab_minion3d", ArcadeFilter.SPORTS_3D),
+    BLACKJACK("Blackjack", "21 Casino", Icons.Rounded.Casino, "game_tab_blackjack", ArcadeFilter.CARD_GAMES),
+    FREECELL("FreeCell", "52-Card Pro", Icons.Rounded.Style, "game_tab_freecell", ArcadeFilter.CARD_GAMES),
+    SPIDER("Spider", "1 & 2 Suits", Icons.Rounded.Style, "game_tab_spider", ArcadeFilter.CARD_GAMES),
+    SOLITAIRE("Solitaire", "Klondike", Icons.Rounded.Style, "game_tab_solitaire", ArcadeFilter.CARD_GAMES),
+    CHESS("Chess", "vs AI & 2P", Icons.Rounded.Casino, "game_tab_chess", ArcadeFilter.CLASSICS_2D),
+    GAME_2048("2048", "Merge Tiles", Icons.Rounded.Grid4x4, "game_tab_2048", ArcadeFilter.CLASSICS_2D),
+    SUDOKU("Sudoku", "9×9 Logic", Icons.Rounded.GridOn, "game_tab_sudoku", ArcadeFilter.CLASSICS_2D),
+    PUZZLE("Puzzle", "3×3 & 4×4", Icons.Rounded.Extension, "game_tab_puzzle", ArcadeFilter.CLASSICS_2D),
+    CRICKET("Cricket", "Super Over", Icons.Rounded.SportsCricket, "game_tab_cricket", ArcadeFilter.SPORTS_3D),
+    PENALTIES("Penalties", "5-Kick Duel", Icons.Rounded.SportsSoccer, "game_tab_penalty", ArcadeFilter.SPORTS_3D),
+    BASKETBALL("3-Pt Swish", "30s Contest", Icons.Rounded.SportsBasketball, "game_tab_basketball", ArcadeFilter.SPORTS_3D)
 }
 
 @Composable
@@ -102,6 +109,9 @@ fun GamesScreen(
     onRecordSudokuWin: () -> Unit,
     onRecordChessWin: () -> Unit,
     onRecordSolitaireWin: () -> Unit,
+    onRecordBlackjackWin: () -> Unit = {},
+    onRecordFreeCellWin: () -> Unit = {},
+    onRecordSpiderWin: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pulseColors = LocalPulseColors.current
@@ -114,8 +124,7 @@ fun GamesScreen(
     val visibleGames = remember(selectedFilter) {
         when (selectedFilter) {
             ArcadeFilter.ALL -> ArcadeGameId.entries
-            ArcadeFilter.CLASSICS_2D -> ArcadeGameId.entries.filter { it.isClassic2D }
-            ArcadeFilter.SPORTS_3D -> ArcadeGameId.entries.filter { !it.isClassic2D }
+            else -> ArcadeGameId.entries.filter { it.filterGroup == selectedFilter }
         }
     }
 
@@ -163,7 +172,7 @@ fun GamesScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "CHESS • 2048 • SUDOKU • PUZZLE • SOLITAIRE • 2D FIELD",
+                            text = "BLACKJACK • FREECELL • SPIDER • SOLITAIRE • CHESS • 2048",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -179,11 +188,11 @@ fun GamesScreen(
 
         // Category Filter Pills
         item(key = "arcade_filter_row") {
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ArcadeFilter.entries.forEach { filter ->
+                items(ArcadeFilter.entries, key = { it.name }) { filter ->
                     val isSelected = selectedFilter == filter
                     FilterChip(
                         selected = isSelected,
@@ -191,8 +200,7 @@ fun GamesScreen(
                             selectedFilter = filter
                             val nextList = when (filter) {
                                 ArcadeFilter.ALL -> ArcadeGameId.entries
-                                ArcadeFilter.CLASSICS_2D -> ArcadeGameId.entries.filter { it.isClassic2D }
-                                ArcadeFilter.SPORTS_3D -> ArcadeGameId.entries.filter { !it.isClassic2D }
+                                else -> ArcadeGameId.entries.filter { it.filterGroup == filter }
                             }
                             if (selectedGameId !in nextList) {
                                 selectedGameId = nextList.first()
@@ -201,6 +209,8 @@ fun GamesScreen(
                         modifier = Modifier.testTag("arcade_filter_${filter.name.lowercase()}"),
                         leadingIcon = if (filter == ArcadeFilter.ALL) {
                             { Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        } else if (filter == ArcadeFilter.CARD_GAMES) {
+                            { Icon(Icons.Rounded.Style, contentDescription = null, modifier = Modifier.size(15.dp)) }
                         } else {
                             null
                         },
@@ -339,6 +349,18 @@ fun GamesScreen(
                         )
                     }
                 }
+                ArcadeGameId.BLACKJACK -> BlackjackBoard(
+                    blackjackWins = highScores.blackjackWins,
+                    onWin = onRecordBlackjackWin
+                )
+                ArcadeGameId.FREECELL -> FreeCellBoard(
+                    freeCellWins = highScores.freeCellWins,
+                    onWin = onRecordFreeCellWin
+                )
+                ArcadeGameId.SPIDER -> SpiderSolitaireBoard(
+                    spiderWins = highScores.spiderWins,
+                    onWin = onRecordSpiderWin
+                )
                 ArcadeGameId.CHESS -> ChessBoard(
                     chessWins = highScores.chessWins,
                     onWin = onRecordChessWin
@@ -397,9 +419,9 @@ fun GamesScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        RecordStat("2048 BEST", "${highScores.best2048Score}")
-                        RecordStat("CHESS WINS", "${highScores.chessWins}")
-                        RecordStat("SUDOKU", "${highScores.sudokuWins}")
+                        RecordStat("BLACKJACK", "${highScores.blackjackWins}")
+                        RecordStat("FREECELL", "${highScores.freeCellWins}")
+                        RecordStat("SPIDER", "${highScores.spiderWins}")
                         RecordStat("SOLITAIRE", "${highScores.solitaireWins}")
                     }
                     HorizontalDivider(color = pulseColors.cardBorder)
@@ -407,13 +429,10 @@ fun GamesScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        RecordStat(
-                            "PUZZLE BEST",
-                            if (highScores.bestPuzzleMoves > 0) "${highScores.bestPuzzleMoves}m" else "--"
-                        )
+                        RecordStat("2048 BEST", "${highScores.best2048Score}")
+                        RecordStat("CHESS", "${highScores.chessWins}")
+                        RecordStat("SUDOKU", "${highScores.sudokuWins}")
                         RecordStat("CRICKET", "${highScores.cricketBestRuns}")
-                        RecordStat("PENALTIES", "${highScores.penaltyBestGoals}/5")
-                        RecordStat("3-PT", "${highScores.basketballBestScore}")
                     }
                 }
             }

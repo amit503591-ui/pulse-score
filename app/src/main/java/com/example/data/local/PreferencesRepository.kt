@@ -69,6 +69,9 @@ class PreferencesRepository(private val context: Context) {
         val SUDOKU_WINS = intPreferencesKey("game_sudoku_wins")
         val CHESS_WINS = intPreferencesKey("game_chess_wins")
         val SOLITAIRE_WINS = intPreferencesKey("game_solitaire_wins")
+        val BLACKJACK_WINS = intPreferencesKey("game_blackjack_wins")
+        val FREECELL_WINS = intPreferencesKey("game_freecell_wins")
+        val SPIDER_WINS = intPreferencesKey("game_spider_wins")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.pulseDataStore.data.map { prefs ->
@@ -116,7 +119,10 @@ class PreferencesRepository(private val context: Context) {
                 bestPuzzleMoves = prefs[Keys.BEST_PUZZLE_MOVES] ?: 0,
                 sudokuWins = prefs[Keys.SUDOKU_WINS] ?: 0,
                 chessWins = prefs[Keys.CHESS_WINS] ?: 0,
-                solitaireWins = prefs[Keys.SOLITAIRE_WINS] ?: 0
+                solitaireWins = prefs[Keys.SOLITAIRE_WINS] ?: 0,
+                blackjackWins = prefs[Keys.BLACKJACK_WINS] ?: 0,
+                freeCellWins = prefs[Keys.FREECELL_WINS] ?: 0,
+                spiderWins = prefs[Keys.SPIDER_WINS] ?: 0
             )
         )
     }
@@ -233,6 +239,24 @@ class PreferencesRepository(private val context: Context) {
     suspend fun incrementSolitaireWins() {
         context.pulseDataStore.edit { prefs ->
             prefs[Keys.SOLITAIRE_WINS] = (prefs[Keys.SOLITAIRE_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementBlackjackWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.BLACKJACK_WINS] = (prefs[Keys.BLACKJACK_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementFreeCellWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.FREECELL_WINS] = (prefs[Keys.FREECELL_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementSpiderWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.SPIDER_WINS] = (prefs[Keys.SPIDER_WINS] ?: 0) + 1
         }
     }
 }
