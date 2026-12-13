@@ -2,6 +2,8 @@ package com.example
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.ads.AdMobConfig
+import com.example.ads.InterstitialPacingPolicy
 import com.example.data.model.CricketFactsCatalog
 import com.example.data.model.FeaturedAthletesCatalog
 import com.example.data.model.FeaturedTeamsCatalog
@@ -50,6 +52,7 @@ import com.example.ui.theme.widthClassFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -596,5 +599,42 @@ class ExampleUnitTest {
         assertEquals(1, cleared.completedRuns)
         assertTrue(cleared.tableau[0].isEmpty())
         assertEquals(600, cleared.score)
+    }
+
+    @Test
+    fun admobConfigForcesTestIdsOnDebugAndValidatesReleaseUnitIds() {
+        val prodId = AdMobConfig.PRODUCTION_BANNER_UNIT_ID
+        assertEquals("ca-app-pub-5875917381642383~8851776749", AdMobConfig.PRODUCTION_APP_ID)
+        assertEquals("ca-app-pub-5875917381642383/9328233554", prodId)
+        assertEquals(
+            AdMobConfig.TEST_BANNER_UNIT_ID,
+            AdMobConfig.resolveUnitId(isDebug = true, configuredId = prodId, testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
+        )
+        assertEquals(
+            prodId,
+            AdMobConfig.resolveUnitId(isDebug = false, configuredId = prodId, testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
+        )
+        assertEquals(
+            AdMobConfig.TEST_BANNER_UNIT_ID,
+            AdMobConfig.resolveUnitId(isDebug = false, configuredId = "invalid-id", testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
+        )
+        assertNull(
+            AdMobConfig.resolveOptionalUnitId(isDebug = false, configuredId = "", testFallbackId = AdMobConfig.TEST_INTERSTITIAL_UNIT_ID)
+        )
+    }
+
+    @Test
+    fun interstitialPacingEnforcesTransitionThresholdAndCooldown() {
+        val policy = InterstitialPacingPolicy(minTransitionsBetweenAds = 3, cooldownMillis = 180_000L)
+        assertFalse(policy.recordTransitionAndShouldShow(1_000L))
+        assertFalse(policy.recordTransitionAndShouldShow(2_000L))
+        assertTrue(policy.recordTransitionAndShouldShow(3_000L))
+        policy.markShown(3_000L)
+
+        // Even after 3 more transitions, cooldown must block showing before 183_000L
+        assertFalse(policy.recordTransitionAndShouldShow(10_000L))
+        assertFalse(policy.recordTransitionAndShouldShow(20_000L))
+        assertFalse(policy.recordTransitionAndShouldShow(100_000L))
+        assertTrue(policy.recordTransitionAndShouldShow(183_000L))
     }
 }

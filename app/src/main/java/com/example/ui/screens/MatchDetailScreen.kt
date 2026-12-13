@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.ads.AdMobInlineBannerCard
 import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
@@ -299,6 +300,10 @@ fun MatchDetailScreen(
                                             }
                                         )
                                     }
+                                }
+
+                                item(key = "match_detail_inline_ad") {
+                                    AdMobInlineBannerCard(slotKey = "match_detail_scorecard")
                                 }
 
                                 if (detail.teamStats.isNotEmpty()) {

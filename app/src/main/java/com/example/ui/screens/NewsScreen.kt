@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.example.ads.AdMobInlineBannerCard
 import com.example.R
 import com.example.data.model.NewsArticle
 import com.example.data.model.SportCategory
@@ -373,15 +374,34 @@ fun NewsScreen(
                     )
                 }
 
-                // Remaining Stories
-                items(articles.drop(1), key = { it.id }) { article ->
-                    NewsArticleCard(
-                        article = article,
-                        isSaved = article.id in uiState.savedArticleIds,
-                        onOpen = { selectedArticle = article },
-                        onToggleSave = { onToggleSaveArticle(article) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                // Inline Ad between Lead Story and News Feed
+                item(key = "news_inline_after_lead") {
+                    AdMobInlineBannerCard(
+                        slotKey = "news_after_lead",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
+                }
+
+                // Remaining Stories with a mid-feed inline ad after the 4th card
+                val remaining = articles.drop(1)
+                remaining.forEachIndexed { index, article ->
+                    item(key = article.id) {
+                        NewsArticleCard(
+                            article = article,
+                            isSaved = article.id in uiState.savedArticleIds,
+                            onOpen = { selectedArticle = article },
+                            onToggleSave = { onToggleSaveArticle(article) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (index == 3 && remaining.size > 4) {
+                        item(key = "news_inline_mid_feed") {
+                            AdMobInlineBannerCard(
+                                slotKey = "news_mid_feed",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

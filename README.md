@@ -85,3 +85,24 @@ KEY_PASSWORD=your_key_password \
 4. **Ephemeral Fallback:** If no secrets are set and branch push is restricted, the workflow falls back to an ephemeral signing key with a warning so builds still succeed.
 
 > **In-Place Updates Note:** Android requires matching signing certificates and a higher `versionCode` to update an installed APK in-place. If your device currently has an older build signed with a different key, uninstall it once; all subsequent releases signed with the same persistent key will update cleanly while preserving your data.
+
+---
+
+## AdMob Ads Configuration
+
+PulseScore integrates the **Google Mobile Ads SDK** (`play-services-ads`) with **inline between-content banner cards** placed naturally across feeds:
+- **Scores Feed:** Between live, upcoming, and final match card rows
+- **News Wire:** Between the Lead Story hero card and mid-feed articles
+- **Explore Archive:** Between featured Player/Team rows and between World Events & Cricket Facts
+- **Match Detail:** Between the Detailed Scorecard and Team Stats comparison
+- **Games Arcade:** Between the active 2D game board and Arcade Records
+
+### Configured IDs
+- **AdMob App ID:** `ca-app-pub-5875917381642383~8851776749`
+- **Inline Banner Ad Unit ID:** `ca-app-pub-5875917381642383/9328233554`
+
+Debug builds automatically enforce official Google test ad unit IDs so local testing never generates invalid ad traffic, while release builds serve your live AdMob IDs automatically (and can still be overridden via GitHub Secrets: `ADMOB_APP_ID`, `ADMOB_BANNER_UNIT_ID`, `ADMOB_INTERSTITIAL_UNIT_ID`, `ADMOB_REWARDED_UNIT_ID`).
+
+> **Google Play Console:** Because the app uses Google AdMob and declares `com.google.android.gms.permission.AD_ID`, select **Yes, my app contains ads** and declare **Advertising ID** usage in Play Console App Content before publishing.
+
+

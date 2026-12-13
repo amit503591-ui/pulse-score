@@ -46,10 +46,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ads.AdMobConfig
+import com.example.ads.AdMobInlineBannerCard
+import com.example.ads.AdMobManager
+import com.example.ads.RewardedSupportCard
+import com.example.ads.findActivity
 import com.example.data.model.GameHighScores
 import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
@@ -112,9 +118,12 @@ fun GamesScreen(
     onRecordBlackjackWin: () -> Unit = {},
     onRecordFreeCellWin: () -> Unit = {},
     onRecordSpiderWin: () -> Unit = {},
+    onRecordSupporterReward: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pulseColors = LocalPulseColors.current
+    val context = LocalContext.current
+    var rewardStatusMessage by remember { mutableStateOf<String?>(null) }
     var selectedFilter by rememberSaveable { mutableStateOf(ArcadeFilter.ALL) }
     var selectedGameId by rememberSaveable { mutableStateOf(ArcadeGameId.MINION_3D) }
     var syncedEventId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -396,6 +405,11 @@ fun GamesScreen(
             }
         }
 
+        // Inline AdMob Banner cleanly between Game Board and Arcade Records
+        item(key = "games_inline_ad") {
+            AdMobInlineBannerCard(slotKey = "games_between_content")
+        }
+
         // Arcade Records Footer
         item(key = "arcade_records") {
             Surface(
@@ -435,6 +449,29 @@ fun GamesScreen(
                         RecordStat("CRICKET", "${highScores.cricketBestRuns}")
                     }
                 }
+            }
+        }
+
+        // Optional Opt-In Rewarded Ad Support Card (shown only when a dedicated Rewarded unit ID is configured)
+        if (AdMobConfig.isRewardedConfigured) {
+            item(key = "admob_rewarded_support") {
+                RewardedSupportCard(
+                    supporterStars = highScores.supporterStars,
+                    statusMessage = rewardStatusMessage,
+                    onWatchRewardedAd = {
+                        val activity = context.findActivity()
+                        AdMobManager.showRewardedAd(
+                            activity = activity,
+                            onRewardEarned = { amount ->
+                                onRecordSupporterReward(amount)
+                                rewardStatusMessage = "Thank you! Earned +$amount Supporter Star${if (amount == 1) "" else "s"}."
+                            },
+                            onUnavailable = {
+                                rewardStatusMessage = "Ad is still loading — please try again in a moment."
+                            }
+                        )
+                    }
+                )
             }
         }
 

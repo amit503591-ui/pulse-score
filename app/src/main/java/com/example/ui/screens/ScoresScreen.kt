@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ads.AdMobInlineBannerCard
 import com.example.data.model.DateFilterOption
 import com.example.data.model.MajorEventsCatalog
 import com.example.data.model.MajorSportsEvent
@@ -576,87 +577,81 @@ fun ScoresScreen(
                     )
                 }
             } else {
-                // LIVE Section
-                if (liveEvents.isNotEmpty()) {
-                    item(key = "section_live") {
+                var emittedMatchRows = 0
+
+                fun renderMatchSection(
+                    sectionKey: String,
+                    title: String,
+                    accentColor: @Composable () -> Color,
+                    sectionEvents: List<SportEvent>
+                ) {
+                    if (sectionEvents.isEmpty()) return
+                    item(key = "section_$sectionKey") {
                         ScoreSectionHeader(
-                            title = "IN PLAY NOW",
-                            count = liveEvents.size,
-                            accentColor = pulseColors.liveBadge
+                            title = title,
+                            count = sectionEvents.size,
+                            accentColor = accentColor()
                         )
                     }
-                    items(liveEvents.chunked(columns), key = { "live_row_${it.first().league.id}_${it.first().id}" }) { row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (columns > 1) 12.dp else 0.dp)
-                        ) {
-                            row.forEach { event ->
-                                MatchScoreCard(
-                                    event = event,
-                                    onClick = { onEventClick(event) },
-                                    modifier = Modifier.weight(1f)
+                    sectionEvents.chunked(columns).forEach { row ->
+                        emittedMatchRows += 1
+                        val rowKey = "${sectionKey}_row_${row.first().league.id}_${row.first().id}"
+                        item(key = rowKey) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (columns > 1) 12.dp else 0.dp)
+                            ) {
+                                row.forEach { event ->
+                                    MatchScoreCard(
+                                        event = event,
+                                        onClick = { onEventClick(event) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                            }
+                        }
+                        // Place inline AdMob banners cleanly between match cards
+                        if (emittedMatchRows == 2 || emittedMatchRows == 7) {
+                            val slot = "scores_inline_$emittedMatchRows"
+                            item(key = slot) {
+                                AdMobInlineBannerCard(
+                                    slotKey = slot,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                                 )
                             }
-                            repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
                     }
                 }
 
-                // UPCOMING Section
-                if (upcomingEvents.isNotEmpty()) {
-                    item(key = "section_upcoming") {
-                        ScoreSectionHeader(
-                            title = "UPCOMING SCHEDULE",
-                            count = upcomingEvents.size,
-                            accentColor = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    items(upcomingEvents.chunked(columns), key = { "up_row_${it.first().league.id}_${it.first().id}" }) { row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (columns > 1) 12.dp else 0.dp)
-                        ) {
-                            row.forEach { event ->
-                                MatchScoreCard(
-                                    event = event,
-                                    onClick = { onEventClick(event) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                renderMatchSection(
+                    sectionKey = "live",
+                    title = "IN PLAY NOW",
+                    accentColor = { pulseColors.liveBadge },
+                    sectionEvents = liveEvents
+                )
+                renderMatchSection(
+                    sectionKey = "upcoming",
+                    title = "UPCOMING SCHEDULE",
+                    accentColor = { MaterialTheme.colorScheme.secondary },
+                    sectionEvents = upcomingEvents
+                )
+                renderMatchSection(
+                    sectionKey = "final",
+                    title = "FINAL SCORES",
+                    accentColor = { MaterialTheme.colorScheme.primary },
+                    sectionEvents = finalEvents
+                )
 
-                // FINAL Section
-                if (finalEvents.isNotEmpty()) {
-                    item(key = "section_final") {
-                        ScoreSectionHeader(
-                            title = "FINAL SCORES",
-                            count = finalEvents.size,
-                            accentColor = MaterialTheme.colorScheme.primary
+                // If fewer than 2 rows were shown, display one inline ad below the match card
+                if (emittedMatchRows in 1..1) {
+                    item(key = "scores_inline_tail") {
+                        AdMobInlineBannerCard(
+                            slotKey = "scores_inline_tail",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
-                    }
-                    items(finalEvents.chunked(columns), key = { "fin_row_${it.first().league.id}_${it.first().id}" }) { row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (columns > 1) 12.dp else 0.dp)
-                        ) {
-                            row.forEach { event ->
-                                MatchScoreCard(
-                                    event = event,
-                                    onClick = { onEventClick(event) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
-                        }
                     }
                 }
             }

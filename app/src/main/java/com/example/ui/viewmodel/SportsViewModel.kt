@@ -530,6 +530,12 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun recordSupporterReward(amount: Int = 1) {
+        viewModelScope.launch {
+            preferencesRepo.addSupporterStars(amount)
+        }
+    }
+
     fun selectPlayerCategory(category: SportCategory) {
         _uiState.update { it.copy(selectedPlayerCategory = category) }
     }

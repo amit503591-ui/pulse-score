@@ -428,5 +428,6 @@ data class GameHighScores(
     val solitaireWins: Int = 0,
     val blackjackWins: Int = 0,
     val freeCellWins: Int = 0,
-    val spiderWins: Int = 0
+    val spiderWins: Int = 0,
+    val supporterStars: Int = 0
 )

@@ -72,6 +72,7 @@ class PreferencesRepository(private val context: Context) {
         val BLACKJACK_WINS = intPreferencesKey("game_blackjack_wins")
         val FREECELL_WINS = intPreferencesKey("game_freecell_wins")
         val SPIDER_WINS = intPreferencesKey("game_spider_wins")
+        val SUPPORTER_STARS = intPreferencesKey("admob_supporter_stars")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.pulseDataStore.data.map { prefs ->
@@ -122,7 +123,8 @@ class PreferencesRepository(private val context: Context) {
                 solitaireWins = prefs[Keys.SOLITAIRE_WINS] ?: 0,
                 blackjackWins = prefs[Keys.BLACKJACK_WINS] ?: 0,
                 freeCellWins = prefs[Keys.FREECELL_WINS] ?: 0,
-                spiderWins = prefs[Keys.SPIDER_WINS] ?: 0
+                spiderWins = prefs[Keys.SPIDER_WINS] ?: 0,
+                supporterStars = prefs[Keys.SUPPORTER_STARS] ?: 0
             )
         )
     }
@@ -257,6 +259,13 @@ class PreferencesRepository(private val context: Context) {
     suspend fun incrementSpiderWins() {
         context.pulseDataStore.edit { prefs ->
             prefs[Keys.SPIDER_WINS] = (prefs[Keys.SPIDER_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun addSupporterStars(amount: Int) {
+        val delta = amount.coerceAtLeast(1)
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.SUPPORTER_STARS] = (prefs[Keys.SUPPORTER_STARS] ?: 0) + delta
         }
     }
 }

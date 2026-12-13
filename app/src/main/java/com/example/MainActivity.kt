@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ads.AdMobManager
+import com.example.ads.findActivity
 import com.example.ui.screens.FollowingScreen
 import com.example.ui.screens.GamesScreen
 import com.example.ui.screens.MajorEventDetailScreen
@@ -139,6 +142,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configureDisplayCutoutMode()
+        AdMobManager.initialize(applicationContext)
         setContent {
             val viewModel: SportsViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -368,6 +372,7 @@ private fun PulseNavHost(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val hostActivity = LocalContext.current.findActivity()
 
     NavHost(
         navController = navController,
@@ -385,8 +390,10 @@ private fun PulseNavHost(
                 onToggleLiveOnly = viewModel::toggleLiveOnly,
                 onRefresh = { viewModel.refreshScores(silent = false) },
                 onEventClick = { event ->
-                    viewModel.openMatchDetail(event)
-                    navController.navigate(PulseRoutes.MATCH_DETAIL)
+                    AdMobManager.onNaturalTransition(hostActivity) {
+                        viewModel.openMatchDetail(event)
+                        navController.navigate(PulseRoutes.MATCH_DETAIL)
+                    }
                 },
                 onMajorEventClick = { majorEvent ->
                     viewModel.openMajorEvent(majorEvent)
@@ -456,7 +463,8 @@ private fun PulseNavHost(
                 onRecordSolitaireWin = viewModel::recordSolitaireWin,
                 onRecordBlackjackWin = viewModel::recordBlackjackWin,
                 onRecordFreeCellWin = viewModel::recordFreeCellWin,
-                onRecordSpiderWin = viewModel::recordSpiderWin
+                onRecordSpiderWin = viewModel::recordSpiderWin,
+                onRecordSupporterReward = viewModel::recordSupporterReward
             )
         }
 

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.ads.AdMobInlineBannerCard
 import com.example.data.model.CricketFactCategory
 import com.example.data.model.CricketFactEntry
 import com.example.data.model.CricketFactsCatalog
@@ -390,19 +391,27 @@ fun PlayersScreen(
                                 modifier = Modifier.padding(horizontal = sidePad)
                             )
                         }
-                        items(
-                            items = filteredLegends.chunked(columns),
-                            key = { chunk -> "legend_row_${chunk.first().name}" }
-                        ) { rowItems ->
-                            AdaptiveGridRow(columns = columns, sidePad = sidePad) {
-                                rowItems.forEach { athlete ->
-                                    FeaturedLegendCard(
-                                        athlete = athlete,
-                                        onClick = { onSelectPlayer(athlete.name, athlete.sport, null) },
-                                        modifier = Modifier.weight(1f)
+                        val legendChunks = filteredLegends.chunked(columns)
+                        legendChunks.forEachIndexed { idx, rowItems ->
+                            item(key = "legend_row_${rowItems.first().name}") {
+                                AdaptiveGridRow(columns = columns, sidePad = sidePad) {
+                                    rowItems.forEach { athlete ->
+                                        FeaturedLegendCard(
+                                            athlete = athlete,
+                                            onClick = { onSelectPlayer(athlete.name, athlete.sport, null) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
+                                }
+                            }
+                            if (idx == 1 && legendChunks.size > 2) {
+                                item(key = "explore_players_inline_ad") {
+                                    AdMobInlineBannerCard(
+                                        slotKey = "explore_players",
+                                        modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
                                     )
                                 }
-                                repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -452,19 +461,27 @@ fun PlayersScreen(
                                 modifier = Modifier.padding(horizontal = sidePad)
                             )
                         }
-                        items(
-                            items = filteredTeams.chunked(columns),
-                            key = { chunk -> "team_row_${chunk.first().name}" }
-                        ) { rowItems ->
-                            AdaptiveGridRow(columns = columns, sidePad = sidePad) {
-                                rowItems.forEach { team ->
-                                    FeaturedTeamCard(
-                                        team = team,
-                                        onClick = { onSelectTeam(team.name, team.sport, null) },
-                                        modifier = Modifier.weight(1f)
+                        val teamChunks = filteredTeams.chunked(columns)
+                        teamChunks.forEachIndexed { idx, rowItems ->
+                            item(key = "team_row_${rowItems.first().name}") {
+                                AdaptiveGridRow(columns = columns, sidePad = sidePad) {
+                                    rowItems.forEach { team ->
+                                        FeaturedTeamCard(
+                                            team = team,
+                                            onClick = { onSelectTeam(team.name, team.sport, null) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
+                                }
+                            }
+                            if (idx == 1 && teamChunks.size > 2) {
+                                item(key = "explore_teams_inline_ad") {
+                                    AdMobInlineBannerCard(
+                                        slotKey = "explore_teams",
+                                        modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
                                     )
                                 }
-                                repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -494,6 +511,13 @@ fun PlayersScreen(
                             }
                             repeat(columns - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                         }
+                    }
+
+                    item(key = "explore_events_inline_ad") {
+                        AdMobInlineBannerCard(
+                            slotKey = "explore_events",
+                            modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
+                        )
                     }
 
                     if (uiState.selectedPlayerCategory == SportCategory.ALL ||

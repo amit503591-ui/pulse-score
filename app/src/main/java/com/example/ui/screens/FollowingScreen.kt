@@ -486,7 +486,7 @@ fun FollowingScreen(
                         )
                     }
                     Text(
-                        text = "HTTPS-only network policy enforced • Minimal install-time permissions (Internet only) • Zero dynamic code loading • Release AAB/APK signing configured for GitHub Actions.",
+                        text = "HTTPS-only network policy enforced • Google AdMob ads integrated (AD_ID & Internet permissions) • Zero dynamic code loading • Release AAB/APK signing configured for GitHub Actions.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
