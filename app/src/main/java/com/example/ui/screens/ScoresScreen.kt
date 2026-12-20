@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ads.AdMobInlineBannerCard
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.DateFilterOption
 import com.example.data.model.MajorEventsCatalog
 import com.example.data.model.MajorSportsEvent
@@ -613,11 +613,11 @@ fun ScoresScreen(
                                 repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                             }
                         }
-                        // Place inline AdMob banners cleanly between match cards
+                        // Place inline Adsterra banners cleanly between match cards
                         if (emittedMatchRows == 2 || emittedMatchRows == 7) {
                             val slot = "scores_inline_$emittedMatchRows"
                             item(key = slot) {
-                                AdMobInlineBannerCard(
+                                AdsterraInlineBannerCard(
                                     slotKey = slot,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                                 )
@@ -648,7 +648,7 @@ fun ScoresScreen(
                 // If fewer than 2 rows were shown, display one inline ad below the match card
                 if (emittedMatchRows in 1..1) {
                     item(key = "scores_inline_tail") {
-                        AdMobInlineBannerCard(
+                        AdsterraInlineBannerCard(
                             slotKey = "scores_inline_tail",
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )

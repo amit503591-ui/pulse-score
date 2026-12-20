@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.PlayerHonour
 import com.example.data.model.PlayerMilestone
 import com.example.data.model.PlayerProfile
@@ -272,6 +273,10 @@ fun PlayerProfileScreen(
                     // Hero Portrait Card
                     item(key = "player_hero") {
                         PlayerHeroCard(profile = profile)
+                    }
+
+                    item(key = "player_profile_inline_ad") {
+                        AdsterraInlineBannerCard(slotKey = "player_profile_main")
                     }
 
                     // Bio Quick Facts Card

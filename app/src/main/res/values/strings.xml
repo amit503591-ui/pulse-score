@@ -43,10 +43,5 @@
     <string name="app_updates_title">App Updates</string>
     <string name="app_updates_subtitle">Check GitHub Releases for newer signed versions that install over your current app without losing saved data.</string>
     <string name="check_for_updates_action">Check for Updates</string>
-    <string name="admob_reward_card_title">Support PulseScore</string>
-    <string name="admob_reward_card_subtitle">Watch an optional short rewarded ad to earn a Supporter Star in your Arcade profile.</string>
-    <string name="admob_watch_reward_action">Watch Ad</string>
-    <string name="admob_loading_reward_action">Loading Ad…</string>
-    <string name="admob_test_mode_badge">TEST ADS</string>
-    <string name="admob_banner_label">Sponsored</string>
+    <string name="adsterra_banner_label">Sponsored</string>
 </resources>

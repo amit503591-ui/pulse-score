@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.TeamMatchOutcome
 import com.example.data.model.TeamProfile
 import com.example.data.model.TeamRecentMatch
@@ -243,6 +244,10 @@ fun TeamProfileScreen(
                     // Win / Loss / Draw Record Summary Card
                     item(key = "team_wld_record") {
                         TeamWinLossCard(record = team.recordSummary)
+                    }
+
+                    item(key = "team_profile_inline_ad") {
+                        AdsterraInlineBannerCard(slotKey = "team_profile_main")
                     }
 
                     // First Match & Origin Highlight Card

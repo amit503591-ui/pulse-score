@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,8 +171,18 @@ fun Minion3DArena(
         }
     }
 
-    // Full 2D Tactical Players List
-    val players = remember(sportCategory, awayAbbr, homeAbbr, awayLineup, homeLineup, leaders, homeBatting) {
+    var scoreFlashTimer by remember { mutableFloatStateOf(0f) }
+
+    // Keep latest live inputs accessible from long-running physics/director loops and pointerInput
+    val latestKeyPlays by rememberUpdatedState(keyPlays)
+    val latestHomeBatting by rememberUpdatedState(homeBatting)
+    val latestCommentary by rememberUpdatedState(activeCommentary)
+    val latestIsCricket by rememberUpdatedState(isCricket)
+    val latestAwayAbbr by rememberUpdatedState(awayAbbr)
+    val latestHomeAbbr by rememberUpdatedState(homeAbbr)
+
+    // Single stable 2D Tactical Players list so the 60 FPS physics loop and tap handler NEVER hold a stale reference!
+    val players = remember(sportCategory, awayAbbr, homeAbbr) {
         mutableStateListOf<TacticalPlayer2D>().apply {
             addAll(
                 buildTacticalPlayers2D(
@@ -189,24 +200,36 @@ fun Minion3DArena(
         }
     }
 
-    // Smoothly reposition all 11 Cricket fielders whenever the user switches Powerplay / Attacking / Death Overs!
+    // Update player names, stats, roles, and target base spots IN-PLACE whenever live API data or fielding preset changes
+    LaunchedEffect(awayLineup, homeLineup, leaders, keyPlays.size, homeBatting, cricketPreset, sportCategory) {
+        val refreshed = buildTacticalPlayers2D(
+            category = sportCategory,
+            awayAbbr = awayAbbr,
+            homeAbbr = homeAbbr,
+            awayLineup = awayLineup,
+            homeLineup = homeLineup,
+            leaders = leaders,
+            keyPlays = keyPlays,
+            cricketPreset = cricketPreset,
+            homeBatting = homeBatting
+        )
+        if (players.size != refreshed.size) {
+            players.clear()
+            players.addAll(refreshed)
+        } else {
+            for (i in refreshed.indices) {
+                val existing = players[i]
+                val next = refreshed[i]
+                players[i] = next.copy(
+                    x = existing.x,
+                    y = existing.y
+                )
+            }
+        }
+    }
+
     LaunchedEffect(cricketPreset) {
         if (isCricket) {
-            val newSpots = cricketFieldingCoordinates(cricketPreset)
-            for (i in newSpots.indices) {
-                if (i < players.size) {
-                    val (posName, tag, coord) = newSpots[i]
-                    val current = players[i]
-                    val updatedName = if (current.isRealName) current.playerName else "${if (current.isHome) homeAbbr else awayAbbr} $posName"
-                    players[i] = current.copy(
-                        playerName = updatedName,
-                        positionLabel = posName,
-                        shortTag = tag,
-                        baseX = coord.x,
-                        baseY = coord.y
-                    )
-                }
-            }
             actionBanner = "Fielding shift → ${cricketPreset.label} positions!"
             bannerColor = Color(0xFF38BDF8)
         }
@@ -413,24 +436,42 @@ fun Minion3DArena(
         }
     }
 
-    // 1. Live Score Change Detector
-    LaunchedEffect(awayScoreText, homeScoreText) {
-        val awayChanged = awayScoreText != prevAwayScore && awayScoreText != "-"
-        val homeChanged = homeScoreText != prevHomeScore && homeScoreText != "-"
-        if (awayChanged || homeChanged) {
-            val homeScored = homeChanged
-            val teamTag = if (homeScored) homeAbbr else awayAbbr
-            val action = when (sportCategory) {
-                SportCategory.CRICKET -> LivePlayAction.BOUNDARY_FOUR
-                SportCategory.BASEBALL -> LivePlayAction.BIG_SIX_OR_HOMERUN
-                SportCategory.BASKETBALL -> LivePlayAction.THREE_POINT_OR_DUNK
-                else -> LivePlayAction.GOAL_OR_SCORE
+    // 1. Live Score Change Detector (parses cricket runs/wickets/overs & non-cricket point deltas accurately)
+    LaunchedEffect(awayScoreText, homeScoreText, latestPlayText) {
+        val awayUpdate = detectScoreUpdateAction(prevAwayScore, awayScoreText, awayAbbr, sportCategory)
+        val homeUpdate = detectScoreUpdateAction(prevHomeScore, homeScoreText, homeAbbr, sportCategory)
+
+        val chosen = when {
+            homeUpdate != null -> true to homeUpdate
+            awayUpdate != null -> false to awayUpdate
+            else -> null
+        }
+
+        if (chosen != null) {
+            val (homeScored, event) = chosen
+            if (isCricket) {
+                homeBatting = homeScored
             }
+            scoreFlashTimer = 1.6f
+            val teamTag = if (homeScored) homeAbbr else awayAbbr
+            val commentaryLine = latestPlayText?.takeIf { it.isNotBlank() }
+                ?: latestKeyPlays.firstOrNull()?.text
+                ?: "$teamTag live score updated to ${if (homeScored) homeScoreText else awayScoreText}"
             enactLivePlay2D(
-                action = action,
+                action = event.action,
                 homeActing = homeScored,
-                label = "LIVE UPDATE • $teamTag SCORES!",
-                commentary = keyPlays.firstOrNull()?.text ?: "$teamTag updated the live scoreboard"
+                label = event.label,
+                commentary = commentaryLine
+            )
+            triggerEventStamp(
+                text = event.stamp,
+                color = when (event.action) {
+                    LivePlayAction.BIG_SIX_OR_HOMERUN -> Color(0xFFFFD600)
+                    LivePlayAction.WICKET_OR_SAVE -> Color(0xFFFF3B5C)
+                    LivePlayAction.BOUNDARY_FOUR, LivePlayAction.GOAL_OR_SCORE, LivePlayAction.THREE_POINT_OR_DUNK -> Color(0xFF00E676)
+                    else -> Color(0xFF38BDF8)
+                },
+                duration = 2.6f
             )
         }
         prevAwayScore = awayScoreText
@@ -446,6 +487,9 @@ fun Minion3DArena(
             val action = classifyPlayAction(newest, sportCategory)
             val homeActing = newest.text.contains(homeAbbr, ignoreCase = true) ||
                 !newest.text.contains(awayAbbr, ignoreCase = true)
+            if (isCricket && action != LivePlayAction.WICKET_OR_SAVE) {
+                homeBatting = homeActing
+            }
             val prefix = listOf(newest.periodLabel, newest.clock).filter { it.isNotBlank() }.joinToString(" ")
             enactLivePlay2D(
                 action = action,
@@ -456,22 +500,26 @@ fun Minion3DArena(
         }
     }
 
-    // 3. Autonomous Live Flow Director (keeps players & ball moving naturally on the 2D field)
+    // 3. Autonomous Live Flow Director (reads latestKeyPlays/latestHomeBatting so polled updates flow in live)
     LaunchedEffect(matchState, sportCategory) {
         while (true) {
             delay(if (matchState == MatchState.LIVE) 4600L else 6200L)
             if (bigEventTimer <= 0f) {
-                if (keyPlays.isNotEmpty()) {
-                    val nextIdx = (activePlayIndex + 1) % keyPlays.take(8).size
+                val playsSnapshot = latestKeyPlays
+                if (playsSnapshot.isNotEmpty()) {
+                    val window = playsSnapshot.take(8)
+                    val nextIdx = (activePlayIndex + 1) % window.size
                     activePlayIndex = nextIdx
-                    val play = keyPlays[nextIdx]
+                    val play = window[nextIdx]
+                    val homeAct = play.text.contains(latestHomeAbbr, ignoreCase = true) ||
+                        (!play.text.contains(latestAwayAbbr, ignoreCase = true) && nextIdx % 2 == 0)
                     enactLivePlay2D(
                         action = classifyPlayAction(play, sportCategory),
-                        homeActing = nextIdx % 2 == 0,
+                        homeActing = homeAct,
                         label = "LIVE PLAY • ${play.periodLabel} ${play.clock}".trim(),
                         commentary = play.text
                     )
-                } else if (isCricket) {
+                } else if (latestIsCricket) {
                     val cycle = listOf(
                         LivePlayAction.OPEN_PLAY_RALLY,
                         LivePlayAction.BOUNDARY_FOUR,
@@ -480,17 +528,17 @@ fun Minion3DArena(
                     )[shotCounter % 4]
                     enactLivePlay2D(
                         action = cycle,
-                        homeActing = homeBatting,
-                        label = "LIVE DELIVERY • ${if (homeBatting) homeAbbr else awayAbbr} BATTING",
-                        commentary = activeCommentary
+                        homeActing = latestHomeBatting,
+                        label = "LIVE DELIVERY • ${if (latestHomeBatting) latestHomeAbbr else latestAwayAbbr} BATTING",
+                        commentary = latestCommentary
                     )
                 } else {
                     possessionHome = !possessionHome
                     enactLivePlay2D(
                         action = LivePlayAction.OPEN_PLAY_RALLY,
                         homeActing = possessionHome,
-                        label = "POSSESSION • ${if (possessionHome) homeAbbr else awayAbbr}",
-                        commentary = activeCommentary
+                        label = "POSSESSION • ${if (possessionHome) latestHomeAbbr else latestAwayAbbr}",
+                        commentary = latestCommentary
                     )
                 }
             }
@@ -507,6 +555,7 @@ fun Minion3DArena(
                 bigEventTimer = (bigEventTimer - 0.016f).coerceAtLeast(0f)
                 if (bigEventTimer <= 0f) bigEventStamp = null
             }
+            if (scoreFlashTimer > 0f) scoreFlashTimer = (scoreFlashTimer - 0.016f).coerceAtLeast(0f)
             if (wicketsBrokenTimer > 0f) wicketsBrokenTimer = (wicketsBrokenTimer - 0.016f).coerceAtLeast(0f)
             if (battersRunningTimer > 0f) battersRunningTimer = (battersRunningTimer - 0.016f).coerceAtLeast(0f)
             if (bowlerRunUpTimer > 0f) bowlerRunUpTimer = (bowlerRunUpTimer - 0.016f).coerceAtLeast(0f)
@@ -669,78 +718,132 @@ fun Minion3DArena(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Live 2D Tactical Score & Status Strip
+        // Live 2D Tactical Score & Status Strip (displays live scoreboard directly inside the 2D field widget)
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("field_2d_scoreboard"),
             shape = RoundedCornerShape(16.dp),
             color = pulseColors.cardSurface,
-            border = BorderStroke(1.dp, pulseColors.cardBorder)
+            border = BorderStroke(
+                width = if (scoreFlashTimer > 0f) 1.5.dp else 1.dp,
+                color = if (scoreFlashTimer > 0f) MaterialTheme.colorScheme.primary else pulseColors.cardBorder
+            )
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(if (possessionHome) homeJersey else awayJersey)
+                        )
+                        Column {
+                            Text(
+                                text = "2D LIVE FIELD • ${statusClock.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = activeCommentary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Toggle showing player names vs short position tags directly on field
+                    Surface(
                         modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (possessionHome) homeJersey else awayJersey)
-                    )
-                    Column {
-                        Text(
-                            text = "2D LIVE FIELD • ${statusClock.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = activeCommentary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            .testTag("toggle_field_names")
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showFullNames = !showFullNames },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (showFullNames) MaterialTheme.colorScheme.primaryContainer else pulseColors.cardElevated,
+                        border = BorderStroke(1.dp, if (showFullNames) MaterialTheme.colorScheme.primary else pulseColors.cardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = "Toggle player names on field",
+                                modifier = Modifier.size(13.dp),
+                                tint = if (showFullNames) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (showFullNames) "Names" else "Spots",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (showFullNames) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Toggle showing player names vs short position tags directly on field
-                Surface(
+                // Inline live score ticker synced to real polling updates
+                Row(
                     modifier = Modifier
-                        .testTag("toggle_field_names")
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { showFullNames = !showFullNames },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (showFullNames) MaterialTheme.colorScheme.primaryContainer else pulseColors.cardElevated,
-                    border = BorderStroke(1.dp, if (showFullNames) MaterialTheme.colorScheme.primary else pulseColors.cardBorder)
+                        .background(pulseColors.cardElevated.copy(alpha = 0.7f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Visibility,
-                            contentDescription = "Toggle player names on field",
-                            modifier = Modifier.size(13.dp),
-                            tint = if (showFullNames) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (showFullNames) "Names" else "Spots",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (showFullNames) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "$awayAbbr  $awayScoreText",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = ScoreMonoFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = if (!possessionHome) awayJersey else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (scoreFlashTimer > 0f) "UPDATED!" else if (matchState == MatchState.LIVE) "LIVE" else matchState.name,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = if (scoreFlashTimer > 0f || matchState == MatchState.LIVE) pulseColors.liveBadge else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$homeScoreText  $homeAbbr",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = ScoreMonoFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = if (possessionHome) homeJersey else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -794,7 +897,7 @@ fun Minion3DArena(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(isCricket, homeBatting) {
+                        .pointerInput(Unit) {
                             detectTapGestures { tapOffset ->
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val h = size.height.toFloat().coerceAtLeast(1f)
@@ -810,7 +913,7 @@ fun Minion3DArena(
                                 } else {
                                     selectedPlayerId = null
                                     // 2. Empty grass tap -> Interactive 4 / 6 / Run / Pass directly to tapped spot!
-                                    if (isCricket) {
+                                    if (latestIsCricket) {
                                         val distFromCenter = hypot(normX - 0.50f, normY - 0.50f)
                                         val tapAction = when {
                                             distFromCenter >= 0.415f -> LivePlayAction.BIG_SIX_OR_HOMERUN
@@ -819,9 +922,9 @@ fun Minion3DArena(
                                         }
                                         enactLivePlay2D(
                                             action = tapAction,
-                                            homeActing = homeBatting,
+                                            homeActing = latestHomeBatting,
                                             label = "Interactive Shot!",
-                                            commentary = activeCommentary,
+                                            commentary = latestCommentary,
                                             customTarget = Offset(normX, normY)
                                         )
                                     } else {
@@ -829,7 +932,7 @@ fun Minion3DArena(
                                             action = LivePlayAction.OPEN_PLAY_RALLY,
                                             homeActing = possessionHome,
                                             label = "2D Pass to Tapped Spot!",
-                                            commentary = activeCommentary,
+                                            commentary = latestCommentary,
                                             customTarget = Offset(normX, normY)
                                         )
                                     }

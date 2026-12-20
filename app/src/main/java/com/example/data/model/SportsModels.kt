@@ -78,6 +78,24 @@ enum class SportsLeague(
         category = SportCategory.CRICKET,
         defaultPinned = false
     ),
+    U19_CRICKET(
+        id = "u19_cricket",
+        displayName = "Under-19 Cricket",
+        shortLabel = "U19",
+        sportPath = "cricket",
+        leaguePath = "8039",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
+    CLUB_CRICKET(
+        id = "club_cricket",
+        displayName = "Local & Club Cricket",
+        shortLabel = "Club",
+        sportPath = "cricket",
+        leaguePath = "8039",
+        category = SportCategory.CRICKET,
+        defaultPinned = false
+    ),
     PREMIER_LEAGUE(
         id = "epl",
         displayName = "Premier League",
@@ -429,5 +447,8 @@ data class GameHighScores(
     val blackjackWins: Int = 0,
     val freeCellWins: Int = 0,
     val spiderWins: Int = 0,
-    val supporterStars: Int = 0
+    val minesweeperWins: Int = 0,
+    val connectFourWins: Int = 0,
+    val snakeBestScore: Int = 0,
+    val memoryBestMoves: Int = 0
 )

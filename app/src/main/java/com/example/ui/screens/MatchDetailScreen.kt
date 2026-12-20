@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
-import com.example.ads.AdMobInlineBannerCard
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.MatchLeaderItem
 import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
@@ -303,7 +303,7 @@ fun MatchDetailScreen(
                                 }
 
                                 item(key = "match_detail_inline_ad") {
-                                    AdMobInlineBannerCard(slotKey = "match_detail_scorecard")
+                                    AdsterraInlineBannerCard(slotKey = "match_detail_scorecard")
                                 }
 
                                 if (detail.teamStats.isNotEmpty()) {
@@ -353,6 +353,9 @@ fun MatchDetailScreen(
                                     }
                                 )
                             }
+                            item(key = "match_detail_2d_inline_ad") {
+                                AdsterraInlineBannerCard(slotKey = "match_detail_2d_field")
+                            }
                         }
 
                         2 -> {
@@ -364,8 +367,15 @@ fun MatchDetailScreen(
                                     )
                                 }
                             } else {
-                                items(detail.keyPlays, key = { it.id }) { play ->
-                                    PlayTimelineCard(play = play)
+                                detail.keyPlays.forEachIndexed { idx, play ->
+                                    item(key = play.id) {
+                                        PlayTimelineCard(play = play)
+                                    }
+                                    if (idx == 2 || (idx == detail.keyPlays.lastIndex && detail.keyPlays.size < 3)) {
+                                        item(key = "match_detail_plays_ad_$idx") {
+                                            AdsterraInlineBannerCard(slotKey = "match_detail_plays_$idx")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -376,6 +386,9 @@ fun MatchDetailScreen(
                                     event = detail.event,
                                     attendance = detail.attendance
                                 )
+                            }
+                            item(key = "match_detail_overview_inline_ad") {
+                                AdsterraInlineBannerCard(slotKey = "match_detail_overview")
                             }
                             if (detail.leaders.isNotEmpty()) {
                                 item(key = "leaders_header") {

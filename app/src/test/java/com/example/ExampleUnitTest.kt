@@ -2,8 +2,7 @@ package com.example
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.example.ads.AdMobConfig
-import com.example.ads.InterstitialPacingPolicy
+import com.example.ads.AdsterraConfig
 import com.example.data.model.CricketFactsCatalog
 import com.example.data.model.FeaturedAthletesCatalog
 import com.example.data.model.FeaturedTeamsCatalog
@@ -19,6 +18,7 @@ import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.TeamRepository
 import com.example.data.repository.WeatherRepository
+import com.example.data.repository.classifyCricketLeague
 import com.example.games.BlackjackEngine
 import com.example.games.BlackjackPhase
 import com.example.games.CardSuit
@@ -26,12 +26,22 @@ import com.example.games.ChessColor
 import com.example.games.ChessEngine
 import com.example.games.ChessMove
 import com.example.games.ChessStatus
+import com.example.games.ConnectFourEngine
+import com.example.games.ConnectFourStatus
 import com.example.games.Direction2048
 import com.example.games.FreeCellEngine
 import com.example.games.FreeCellSelection
 import com.example.games.Game2048Engine
+import com.example.games.MemoryMatchEngine
+import com.example.games.MemoryStatus
+import com.example.games.MinesweeperDifficulty
+import com.example.games.MinesweeperEngine
+import com.example.games.MinesweeperStatus
 import com.example.games.PlayingCard
 import com.example.games.SlidingPuzzleEngine
+import com.example.games.SnakeDirection
+import com.example.games.SnakeEngine
+import com.example.games.SnakeStatus
 import com.example.games.SolitaireEngine
 import com.example.games.SpiderDifficulty
 import com.example.games.SpiderSolitaireEngine
@@ -43,7 +53,9 @@ import com.example.ui.components.FieldPlayerRole
 import com.example.ui.components.LivePlayAction
 import com.example.ui.components.buildTacticalPlayers2D
 import com.example.ui.components.classifyPlayAction
+import com.example.ui.components.detectScoreUpdateAction
 import com.example.ui.components.findTouchedPlayer2D
+import com.example.ui.components.parseCricketScore
 import com.example.ui.components.parseTeamAccentColor
 import com.example.ui.components.resolveCricketShotTarget
 import com.example.ui.theme.PulseWidthClass
@@ -602,39 +614,135 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun admobConfigForcesTestIdsOnDebugAndValidatesReleaseUnitIds() {
-        val prodId = AdMobConfig.PRODUCTION_BANNER_UNIT_ID
-        assertEquals("ca-app-pub-5875917381642383~8851776749", AdMobConfig.PRODUCTION_APP_ID)
-        assertEquals("ca-app-pub-5875917381642383/9328233554", prodId)
-        assertEquals(
-            AdMobConfig.TEST_BANNER_UNIT_ID,
-            AdMobConfig.resolveUnitId(isDebug = true, configuredId = prodId, testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
-        )
-        assertEquals(
-            prodId,
-            AdMobConfig.resolveUnitId(isDebug = false, configuredId = prodId, testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
-        )
-        assertEquals(
-            AdMobConfig.TEST_BANNER_UNIT_ID,
-            AdMobConfig.resolveUnitId(isDebug = false, configuredId = "invalid-id", testFallbackId = AdMobConfig.TEST_BANNER_UNIT_ID)
-        )
-        assertNull(
-            AdMobConfig.resolveOptionalUnitId(isDebug = false, configuredId = "", testFallbackId = AdMobConfig.TEST_INTERSTITIAL_UNIT_ID)
-        )
+    fun adsterraConfigBuildsExact320x50HttpsBannerHtml() {
+        assertEquals("4cb4dd95ecfd628476c9ae184274fbca", AdsterraConfig.BANNER_KEY)
+        assertEquals(320, AdsterraConfig.BANNER_WIDTH)
+        assertEquals(50, AdsterraConfig.BANNER_HEIGHT)
+        assertEquals("https://bicea.org/22/4cb4dd95ecfd628476c9ae184274fbca", AdsterraConfig.SCRIPT_URL)
+
+        val html = AdsterraConfig.buildBannerHtml()
+        assertTrue(html.contains("'key' : '4cb4dd95ecfd628476c9ae184274fbca'"))
+        assertTrue(html.contains("'format' : 'iframe'"))
+        assertTrue(html.contains("'height' : 50"))
+        assertTrue(html.contains("'width' : 320"))
+        assertTrue(html.contains("src=\"https://bicea.org/22/4cb4dd95ecfd628476c9ae184274fbca\""))
     }
 
     @Test
-    fun interstitialPacingEnforcesTransitionThresholdAndCooldown() {
-        val policy = InterstitialPacingPolicy(minTransitionsBetweenAds = 3, cooldownMillis = 180_000L)
-        assertFalse(policy.recordTransitionAndShouldShow(1_000L))
-        assertFalse(policy.recordTransitionAndShouldShow(2_000L))
-        assertTrue(policy.recordTransitionAndShouldShow(3_000L))
-        policy.markShown(3_000L)
+    fun cricketClassifierSeparatesU19AndLocalClubMatches() {
+        assertEquals(SportsLeague.U19_CRICKET, classifyCricketLeague("ICC Under-19 Cricket World Cup"))
+        assertEquals(SportsLeague.U19_CRICKET, classifyCricketLeague("India U19 vs Australia U-19"))
+        assertEquals(SportsLeague.CLUB_CRICKET, classifyCricketLeague("Mumbai District Club Championship"))
+        assertEquals(SportsLeague.CLUB_CRICKET, classifyCricketLeague("Vijay Hazare Trophy"))
+        assertEquals(SportsLeague.CLUB_CRICKET, classifyCricketLeague("Local Premier Cricket Academy Cup"))
+        assertEquals(SportsLeague.IPL, classifyCricketLeague("Indian Premier League 2026"))
+        assertEquals(SportsLeague.WPL_CRICKET, classifyCricketLeague("Women's Premier League"))
+        assertEquals(SportsLeague.TEST_CRICKET, classifyCricketLeague("The Ashes Test Series"))
+        assertEquals(SportsLeague.T20_INTERNATIONAL, classifyCricketLeague("India vs England T20I"))
+    }
 
-        // Even after 3 more transitions, cooldown must block showing before 183_000L
-        assertFalse(policy.recordTransitionAndShouldShow(10_000L))
-        assertFalse(policy.recordTransitionAndShouldShow(20_000L))
-        assertFalse(policy.recordTransitionAndShouldShow(100_000L))
-        assertTrue(policy.recordTransitionAndShouldShow(183_000L))
+    @Test
+    fun cricketScoreDeltaParserDetectsSixFourWicketAndRunsFor2DField() {
+        val parsed = parseCricketScore("142/3 (16.4 ov)")
+        assertNotNull(parsed)
+        assertEquals(142, parsed!!.runs)
+        assertEquals(3, parsed.wickets)
+        assertEquals(16.4f, parsed.overs!!, 0.01f)
+
+        val six = detectScoreUpdateAction("142/3 (16.4)", "148/3 (16.5)", "IND", SportCategory.CRICKET)
+        assertEquals(LivePlayAction.BIG_SIX_OR_HOMERUN, six!!.action)
+        assertEquals(6, six.runsDelta)
+
+        val four = detectScoreUpdateAction("148/3", "152/3", "IND", SportCategory.CRICKET)
+        assertEquals(LivePlayAction.BOUNDARY_FOUR, four!!.action)
+        assertEquals(4, four.runsDelta)
+
+        val wicket = detectScoreUpdateAction("152/3", "152/4", "IND", SportCategory.CRICKET)
+        assertEquals(LivePlayAction.WICKET_OR_SAVE, wicket!!.action)
+        assertEquals(1, wicket.wicketsDelta)
+
+        val single = detectScoreUpdateAction("152/4", "153/4", "IND", SportCategory.CRICKET)
+        assertEquals(LivePlayAction.OPEN_PLAY_RALLY, single!!.action)
+        assertEquals(1, single.runsDelta)
+
+        assertNull(detectScoreUpdateAction("153/4", "153/4", "IND", SportCategory.CRICKET))
+    }
+
+    @Test
+    fun minesweeperKeepsFirstTapSafeAndSupportsFlagging() {
+        val initial = MinesweeperEngine.newGame(MinesweeperDifficulty.EASY)
+        val afterFirstTap = MinesweeperEngine.revealOrFlag(initial, 3, 3, Random(42))
+        assertTrue(afterFirstTap.generated)
+        assertEquals(MinesweeperStatus.PLAYING, afterFirstTap.status)
+        assertTrue(afterFirstTap.cells[3 * 8 + 3].isRevealed)
+        assertFalse(afterFirstTap.cells[3 * 8 + 3].isMine)
+
+        val flagMode = MinesweeperEngine.toggleFlagMode(initial)
+        val flagged = MinesweeperEngine.revealOrFlag(flagMode, 0, 0)
+        assertTrue(flagged.cells[0].isFlagged)
+        assertEquals(9, flagged.minesRemaining)
+    }
+
+    @Test
+    fun connectFourDetectsFourInARowAndAiBlocksImmediateWin() {
+        var state = ConnectFourEngine.newGame()
+        // Player 1 stacks 3 vertical in column 0; AI must block column 0
+        state = ConnectFourEngine.dropDisc(state, 0) // P1 (5,0)
+        state = ConnectFourEngine.dropDisc(state, 3) // P2
+        state = ConnectFourEngine.dropDisc(state, 0) // P1 (4,0)
+        state = ConnectFourEngine.dropDisc(state, 4) // P2
+        state = ConnectFourEngine.dropDisc(state, 0) // P1 (3,0)
+        assertEquals(0, ConnectFourEngine.chooseAiColumn(state))
+
+        // Verify vertical win detection for P1
+        var winState = ConnectFourEngine.newGame()
+        repeat(3) {
+            winState = ConnectFourEngine.dropDisc(winState, 1) // P1
+            winState = ConnectFourEngine.dropDisc(winState, 2) // P2
+        }
+        winState = ConnectFourEngine.dropDisc(winState, 1) // P1 4th vertical disc
+        assertEquals(ConnectFourStatus.P1_WON, winState.status)
+        assertEquals(4, winState.winningCells.size)
+    }
+
+    @Test
+    fun snakeWrapsWallsBlocksReverseAndScoresOnFood() {
+        val start = SnakeEngine.newGame(gridSize = 10, wrapWalls = true, random = Random(5))
+        val reversed = SnakeEngine.changeDirection(start, SnakeDirection.LEFT)
+        assertEquals(SnakeDirection.RIGHT, reversed.direction)
+
+        val running = start.copy(
+            status = SnakeStatus.RUNNING,
+            food = com.example.games.GridPoint(start.snake.first().x + 1, start.snake.first().y)
+        )
+        val ate = SnakeEngine.step(running, Random(5))
+        assertEquals(1, ate.score)
+        assertEquals(start.snake.size + 1, ate.snake.size)
+
+        val edge = start.copy(
+            status = SnakeStatus.RUNNING,
+            wrapWalls = true,
+            snake = listOf(com.example.games.GridPoint(9, 2), com.example.games.GridPoint(8, 2)),
+            direction = SnakeDirection.RIGHT
+        )
+        val wrapped = SnakeEngine.step(edge, Random(5))
+        assertEquals(0, wrapped.snake.first().x)
+        assertEquals(SnakeStatus.RUNNING, wrapped.status)
+    }
+
+    @Test
+    fun memoryMatchFlipsMatchesAndCompletesGame() {
+        var state = MemoryMatchEngine.newGame(Random(12))
+        assertEquals(16, state.cards.size)
+        assertEquals(8, state.totalPairs)
+
+        val pairs = state.cards.withIndex().groupBy { it.value.pairId }
+        for ((_, group) in pairs) {
+            state = MemoryMatchEngine.flipCard(state, group[0].index)
+            state = MemoryMatchEngine.flipCard(state, group[1].index)
+        }
+        assertEquals(MemoryStatus.WON, state.status)
+        assertEquals(8, state.matchedPairs)
+        assertEquals(8, state.moves)
     }
 }

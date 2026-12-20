@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
-import com.example.ads.AdMobInlineBannerCard
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.CricketFactCategory
 import com.example.data.model.CricketFactEntry
 import com.example.data.model.CricketFactsCatalog
@@ -407,7 +407,7 @@ fun PlayersScreen(
                             }
                             if (idx == 1 && legendChunks.size > 2) {
                                 item(key = "explore_players_inline_ad") {
-                                    AdMobInlineBannerCard(
+                                    AdsterraInlineBannerCard(
                                         slotKey = "explore_players",
                                         modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
                                     )
@@ -477,7 +477,7 @@ fun PlayersScreen(
                             }
                             if (idx == 1 && teamChunks.size > 2) {
                                 item(key = "explore_teams_inline_ad") {
-                                    AdMobInlineBannerCard(
+                                    AdsterraInlineBannerCard(
                                         slotKey = "explore_teams",
                                         modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
                                     )
@@ -514,7 +514,7 @@ fun PlayersScreen(
                     }
 
                     item(key = "explore_events_inline_ad") {
-                        AdMobInlineBannerCard(
+                        AdsterraInlineBannerCard(
                             slotKey = "explore_events",
                             modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp)
                         )

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.MajorEventDetail
 import com.example.data.model.MajorSportsEvent
 import com.example.ui.components.ImportantFactCard
@@ -245,6 +246,10 @@ fun MajorEventDetailScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "major_event_inline_ad") {
+                AdsterraInlineBannerCard(slotKey = "major_event_detail_main")
             }
 
             // Tournament Vital Specs Grid

@@ -73,7 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
-import com.example.ads.AdMobInlineBannerCard
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.R
 import com.example.data.model.NewsArticle
 import com.example.data.model.SportCategory
@@ -374,9 +374,9 @@ fun NewsScreen(
                     )
                 }
 
-                // Inline Ad between Lead Story and News Feed
+                // Inline Adsterra banner between Lead Story and News Feed
                 item(key = "news_inline_after_lead") {
-                    AdMobInlineBannerCard(
+                    AdsterraInlineBannerCard(
                         slotKey = "news_after_lead",
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
@@ -396,7 +396,7 @@ fun NewsScreen(
                     }
                     if (index == 3 && remaining.size > 4) {
                         item(key = "news_inline_mid_feed") {
-                            AdMobInlineBannerCard(
+                            AdsterraInlineBannerCard(
                                 slotKey = "news_mid_feed",
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                             )

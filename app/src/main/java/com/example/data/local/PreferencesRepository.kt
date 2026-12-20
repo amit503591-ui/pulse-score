@@ -72,7 +72,10 @@ class PreferencesRepository(private val context: Context) {
         val BLACKJACK_WINS = intPreferencesKey("game_blackjack_wins")
         val FREECELL_WINS = intPreferencesKey("game_freecell_wins")
         val SPIDER_WINS = intPreferencesKey("game_spider_wins")
-        val SUPPORTER_STARS = intPreferencesKey("admob_supporter_stars")
+        val MINESWEEPER_WINS = intPreferencesKey("game_minesweeper_wins")
+        val CONNECT_FOUR_WINS = intPreferencesKey("game_connect_four_wins")
+        val SNAKE_BEST_SCORE = intPreferencesKey("game_snake_best_score")
+        val MEMORY_BEST_MOVES = intPreferencesKey("game_memory_best_moves")
     }
 
     val userPreferencesFlow: Flow<UserPreferences> = context.pulseDataStore.data.map { prefs ->
@@ -124,7 +127,10 @@ class PreferencesRepository(private val context: Context) {
                 blackjackWins = prefs[Keys.BLACKJACK_WINS] ?: 0,
                 freeCellWins = prefs[Keys.FREECELL_WINS] ?: 0,
                 spiderWins = prefs[Keys.SPIDER_WINS] ?: 0,
-                supporterStars = prefs[Keys.SUPPORTER_STARS] ?: 0
+                minesweeperWins = prefs[Keys.MINESWEEPER_WINS] ?: 0,
+                connectFourWins = prefs[Keys.CONNECT_FOUR_WINS] ?: 0,
+                snakeBestScore = prefs[Keys.SNAKE_BEST_SCORE] ?: 0,
+                memoryBestMoves = prefs[Keys.MEMORY_BEST_MOVES] ?: 0
             )
         )
     }
@@ -262,10 +268,30 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun addSupporterStars(amount: Int) {
-        val delta = amount.coerceAtLeast(1)
+    suspend fun incrementMinesweeperWins() {
         context.pulseDataStore.edit { prefs ->
-            prefs[Keys.SUPPORTER_STARS] = (prefs[Keys.SUPPORTER_STARS] ?: 0) + delta
+            prefs[Keys.MINESWEEPER_WINS] = (prefs[Keys.MINESWEEPER_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun incrementConnectFourWins() {
+        context.pulseDataStore.edit { prefs ->
+            prefs[Keys.CONNECT_FOUR_WINS] = (prefs[Keys.CONNECT_FOUR_WINS] ?: 0) + 1
+        }
+    }
+
+    suspend fun recordSnakeBestScore(score: Int) {
+        context.pulseDataStore.edit { prefs ->
+            val current = prefs[Keys.SNAKE_BEST_SCORE] ?: 0
+            if (score > current) prefs[Keys.SNAKE_BEST_SCORE] = score
+        }
+    }
+
+    suspend fun recordMemoryBestMoves(moves: Int) {
+        if (moves <= 0) return
+        context.pulseDataStore.edit { prefs ->
+            val current = prefs[Keys.MEMORY_BEST_MOVES] ?: 0
+            if (current == 0 || moves < current) prefs[Keys.MEMORY_BEST_MOVES] = moves
         }
     }
 }

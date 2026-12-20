@@ -116,7 +116,9 @@ class SportsRepository(
             val cricketDateParam = if (dateFilter == DateFilterOption.TODAY) null else dateParam
             val cricketDeferred = if (includesCricket) {
                 listOf(
-                    async { fetchEspnCricketWebHeader(cricketDateParam) },
+                    async { fetchEspnCricketWebHeader(cricketDateParam, region = "in", leagueTag = SportsLeague.ICC_CRICKET) },
+                    async { fetchEspnCricketWebHeader(cricketDateParam, region = "gb", leagueTag = SportsLeague.CLUB_CRICKET) },
+                    async { fetchEspnCricketWebHeader(cricketDateParam, region = "au", leagueTag = SportsLeague.U19_CRICKET) },
                     async { fetchEspnCricketPersonalizedHeader(cricketDateParam) },
                     async { fetchEspnCricketScorepanelRaw() },
                     async { fetchTheSportsDbCricketEvents(isoDateParam) }
@@ -213,13 +215,15 @@ class SportsRepository(
     }
 
     private suspend fun fetchEspnCricketWebHeader(
-        dateParam: String?
+        dateParam: String?,
+        region: String = "in",
+        leagueTag: SportsLeague = SportsLeague.ICC_CRICKET
     ): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
         val startNs = System.nanoTime()
-        val url = "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=cricket&region=in" +
+        val url = "https://site.web.api.espn.com/apis/v2/scoreboard/header?sport=cricket&region=$region" +
             if (dateParam != null) "&dates=$dateParam" else ""
         return try {
-            val rawJson = api.getCricketWebHeaderRaw(dates = dateParam).use { it.string() }
+            val rawJson = api.getCricketWebHeaderRaw(region = region, dates = dateParam).use { it.string() }
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
             val mapped = CricketJsonParser.parseScoreboardJson(
                 rawJson = rawJson,
@@ -229,7 +233,7 @@ class SportsRepository(
             Triple(
                 mapped,
                 ApiEndpointHealth(
-                    league = SportsLeague.ICC_CRICKET,
+                    league = leagueTag,
                     endpointUrl = url,
                     isHealthy = true,
                     latencyMs = elapsedMs,
@@ -243,12 +247,12 @@ class SportsRepository(
             Triple(
                 emptyList(),
                 ApiEndpointHealth(
-                    league = SportsLeague.ICC_CRICKET,
+                    league = leagueTag,
                     endpointUrl = url,
                     isHealthy = false,
                     latencyMs = elapsedMs,
                     itemCount = 0,
-                    lastError = e.localizedMessage ?: "ESPN Cricket live header unavailable"
+                    lastError = e.localizedMessage ?: "ESPN Cricket ($region) live header unavailable"
                 ),
                 false
             )
@@ -382,17 +386,9 @@ class SportsRepository(
         }
     }
 
-    private fun resolveCricketLeagueByName(name: String): SportsLeague {
-        val lower = name.lowercase(Locale.US)
-        return when {
-            lower.contains("indian premier") || lower.contains(" ipl") || lower.startsWith("ipl") -> SportsLeague.IPL
-            lower.contains("big bash") || lower.contains("bbl") -> SportsLeague.BBL_CRICKET
-            lower.contains("women") || lower.contains("wpl") -> SportsLeague.WPL_CRICKET
-            lower.contains("ashes") || lower.contains("test") || lower.contains("ranji") || lower.contains("sheffield") || lower.contains("county") -> SportsLeague.TEST_CRICKET
-            lower.contains("t20") || lower.contains("twenty20") || lower.contains("psl") || lower.contains("sa20") || lower.contains("cpl") || lower.contains("hundred") -> SportsLeague.T20_INTERNATIONAL
-            else -> SportsLeague.ICC_CRICKET
-        }
-    }
+    internal fun resolveCricketLeagueByName(name: String): SportsLeague =
+        classifyCricketLeague(name)
+
 
     private fun mapSportsDbCricketEvent(dto: SportsDbCricketEventDto): SportEvent? {
         val homeName = dto.strHomeTeam?.trim().orEmpty()
@@ -1253,5 +1249,87 @@ class SportsRepository(
 
     private fun formatStatLabel(raw: String): String {
         return raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+    }
+}
+
+/**
+ * Classifies live cricket series/league names from ESPN & TheSportsDB into PulseScore buckets,
+ * explicitly prioritizing Under-19 youth cricket and local/club/domestic competitions.
+ */
+fun classifyCricketLeague(name: String): SportsLeague {
+    val lower = name.lowercase(Locale.US)
+    return when {
+        lower.contains("under-19") ||
+            lower.contains("under 19") ||
+            lower.contains("u-19") ||
+            lower.contains("u19") ||
+            lower.contains("youth") ||
+            lower.contains("junior") ||
+            lower.contains("colts") -> SportsLeague.U19_CRICKET
+
+        lower.contains("women") ||
+            lower.contains("wpl") ||
+            lower.contains("wbbl") ||
+            lower.contains(" w-t20") -> SportsLeague.WPL_CRICKET
+
+        lower.contains("indian premier") ||
+            lower.contains(" ipl") ||
+            lower.startsWith("ipl") -> SportsLeague.IPL
+
+        lower.contains("big bash") ||
+            lower.contains("bbl") -> SportsLeague.BBL_CRICKET
+
+        lower.contains("club") ||
+            lower.contains("local") ||
+            lower.contains("district") ||
+            lower.contains("state") ||
+            lower.contains("academy") ||
+            lower.contains("university") ||
+            lower.contains("corporate") ||
+            lower.contains("minor") ||
+            lower.contains("associate") ||
+            lower.contains("challenger") ||
+            lower.contains("regional") ||
+            lower.contains("metro") ||
+            lower.contains("emerg") ||
+            lower.contains("division") ||
+            lower.contains("vijay hazare") ||
+            lower.contains("syed mushtaq") ||
+            lower.contains("duleep") ||
+            lower.contains("irani") ||
+            lower.contains("deodhar") ||
+            lower.contains("ford trophy") ||
+            lower.contains("royal london") ||
+            lower.contains("one-day cup") ||
+            lower.contains("one day cup") ||
+            lower.contains("vitality") ||
+            lower.contains("marsh cup") ||
+            lower.contains("csa") ||
+            lower.contains("plunket") ||
+            lower.contains("logan") ||
+            lower.contains("currie") ||
+            lower.contains("list a") ||
+            lower.contains("trophy") ||
+            lower.contains("shield") -> SportsLeague.CLUB_CRICKET
+
+        lower.contains("ashes") ||
+            lower.contains("test") ||
+            lower.contains("ranji") ||
+            lower.contains("sheffield") ||
+            lower.contains("county") ||
+            lower.contains("first-class") ||
+            lower.contains("first class") -> SportsLeague.TEST_CRICKET
+
+        lower.contains("t20") ||
+            lower.contains("twenty20") ||
+            lower.contains("psl") ||
+            lower.contains("sa20") ||
+            lower.contains("cpl") ||
+            lower.contains("hundred") ||
+            lower.contains("bpl") ||
+            lower.contains("ilt20") ||
+            lower.contains("lpl") -> SportsLeague.T20_INTERNATIONAL
+
+        else -> SportsLeague.ICC_CRICKET
     }
 }

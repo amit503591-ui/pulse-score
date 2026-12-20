@@ -19,20 +19,6 @@ android {
     versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 2
     versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
 
-    val admobAppId = System.getenv("ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
-      ?: "ca-app-pub-5875917381642383~8851776749"
-    val admobBannerId = System.getenv("ADMOB_BANNER_UNIT_ID")?.takeIf { it.isNotBlank() }
-      ?: "ca-app-pub-5875917381642383/9328233554"
-    val admobInterstitialId = System.getenv("ADMOB_INTERSTITIAL_UNIT_ID")?.takeIf { it.isNotBlank() }
-      ?: ""
-    val admobRewardedId = System.getenv("ADMOB_REWARDED_UNIT_ID")?.takeIf { it.isNotBlank() }
-      ?: ""
-
-    manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
-    buildConfigField("String", "ADMOB_BANNER_UNIT_ID", "\"$admobBannerId\"")
-    buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"$admobInterstitialId\"")
-    buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"$admobRewardedId\"")
-
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -138,7 +124,6 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.play.services.ads)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

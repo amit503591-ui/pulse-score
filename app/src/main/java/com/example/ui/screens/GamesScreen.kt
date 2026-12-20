@@ -23,11 +23,15 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Grid4x4
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.SportsBasketball
 import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -46,16 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.AdMobConfig
-import com.example.ads.AdMobInlineBannerCard
-import com.example.ads.AdMobManager
-import com.example.ads.RewardedSupportCard
-import com.example.ads.findActivity
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.GameHighScores
 import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
@@ -64,9 +63,13 @@ import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.Minion3DArena
 import com.example.ui.screens.games.BlackjackBoard
 import com.example.ui.screens.games.ChessBoard
+import com.example.ui.screens.games.ConnectFourBoard
 import com.example.ui.screens.games.FreeCellBoard
 import com.example.ui.screens.games.Game2048Board
+import com.example.ui.screens.games.MemoryMatchBoard
+import com.example.ui.screens.games.MinesweeperBoard
 import com.example.ui.screens.games.SlidingPuzzleBoard
+import com.example.ui.screens.games.SnakeBoard
 import com.example.ui.screens.games.SolitaireBoard
 import com.example.ui.screens.games.SpiderSolitaireBoard
 import com.example.ui.screens.games.SudokuBoard
@@ -96,6 +99,10 @@ private enum class ArcadeGameId(
     GAME_2048("2048", "Merge Tiles", Icons.Rounded.Grid4x4, "game_tab_2048", ArcadeFilter.CLASSICS_2D),
     SUDOKU("Sudoku", "9×9 Logic", Icons.Rounded.GridOn, "game_tab_sudoku", ArcadeFilter.CLASSICS_2D),
     PUZZLE("Puzzle", "3×3 & 4×4", Icons.Rounded.Extension, "game_tab_puzzle", ArcadeFilter.CLASSICS_2D),
+    MINESWEEPER("Mines", "8×8 & 9×9", Icons.Rounded.LocalFireDepartment, "game_tab_minesweeper", ArcadeFilter.CLASSICS_2D),
+    CONNECT_FOUR("Connect 4", "vs AI & 2P", Icons.Rounded.ViewColumn, "game_tab_connect4", ArcadeFilter.CLASSICS_2D),
+    SNAKE("Snake", "Retro 2D", Icons.Rounded.Timeline, "game_tab_snake", ArcadeFilter.CLASSICS_2D),
+    MEMORY("Memory", "Sports Pairs", Icons.Rounded.Memory, "game_tab_memory", ArcadeFilter.CARD_GAMES),
     CRICKET("Cricket", "Super Over", Icons.Rounded.SportsCricket, "game_tab_cricket", ArcadeFilter.SPORTS_3D),
     PENALTIES("Penalties", "5-Kick Duel", Icons.Rounded.SportsSoccer, "game_tab_penalty", ArcadeFilter.SPORTS_3D),
     BASKETBALL("3-Pt Swish", "30s Contest", Icons.Rounded.SportsBasketball, "game_tab_basketball", ArcadeFilter.SPORTS_3D)
@@ -118,12 +125,13 @@ fun GamesScreen(
     onRecordBlackjackWin: () -> Unit = {},
     onRecordFreeCellWin: () -> Unit = {},
     onRecordSpiderWin: () -> Unit = {},
-    onRecordSupporterReward: (Int) -> Unit = {},
+    onRecordMinesweeperWin: () -> Unit = {},
+    onRecordConnectFourWin: () -> Unit = {},
+    onRecordSnakeScore: (Int) -> Unit = {},
+    onRecordMemoryMoves: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pulseColors = LocalPulseColors.current
-    val context = LocalContext.current
-    var rewardStatusMessage by remember { mutableStateOf<String?>(null) }
     var selectedFilter by rememberSaveable { mutableStateOf(ArcadeFilter.ALL) }
     var selectedGameId by rememberSaveable { mutableStateOf(ArcadeGameId.MINION_3D) }
     var syncedEventId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -181,7 +189,7 @@ fun GamesScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "BLACKJACK • FREECELL • SPIDER • SOLITAIRE • CHESS • 2048",
+                            text = "MINES • CONNECT 4 • SNAKE • MEMORY • CHESS • 2048 • CARDS",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -386,6 +394,22 @@ fun GamesScreen(
                     bestMoves = highScores.bestPuzzleMoves,
                     onSolved = onRecordPuzzleMoves
                 )
+                ArcadeGameId.MINESWEEPER -> MinesweeperBoard(
+                    wins = highScores.minesweeperWins,
+                    onWin = onRecordMinesweeperWin
+                )
+                ArcadeGameId.CONNECT_FOUR -> ConnectFourBoard(
+                    wins = highScores.connectFourWins,
+                    onWin = onRecordConnectFourWin
+                )
+                ArcadeGameId.SNAKE -> SnakeBoard(
+                    bestScore = highScores.snakeBestScore,
+                    onNewScore = onRecordSnakeScore
+                )
+                ArcadeGameId.MEMORY -> MemoryMatchBoard(
+                    bestMoves = highScores.memoryBestMoves,
+                    onWin = onRecordMemoryMoves
+                )
                 ArcadeGameId.SOLITAIRE -> SolitaireBoard(
                     solitaireWins = highScores.solitaireWins,
                     onWin = onRecordSolitaireWin
@@ -405,9 +429,9 @@ fun GamesScreen(
             }
         }
 
-        // Inline AdMob Banner cleanly between Game Board and Arcade Records
+        // Inline Adsterra Banner cleanly between Game Board and Arcade Records
         item(key = "games_inline_ad") {
-            AdMobInlineBannerCard(slotKey = "games_between_content")
+            AdsterraInlineBannerCard(slotKey = "games_between_content")
         }
 
         // Arcade Records Footer
@@ -448,30 +472,17 @@ fun GamesScreen(
                         RecordStat("SUDOKU", "${highScores.sudokuWins}")
                         RecordStat("CRICKET", "${highScores.cricketBestRuns}")
                     }
-                }
-            }
-        }
-
-        // Optional Opt-In Rewarded Ad Support Card (shown only when a dedicated Rewarded unit ID is configured)
-        if (AdMobConfig.isRewardedConfigured) {
-            item(key = "admob_rewarded_support") {
-                RewardedSupportCard(
-                    supporterStars = highScores.supporterStars,
-                    statusMessage = rewardStatusMessage,
-                    onWatchRewardedAd = {
-                        val activity = context.findActivity()
-                        AdMobManager.showRewardedAd(
-                            activity = activity,
-                            onRewardEarned = { amount ->
-                                onRecordSupporterReward(amount)
-                                rewardStatusMessage = "Thank you! Earned +$amount Supporter Star${if (amount == 1) "" else "s"}."
-                            },
-                            onUnavailable = {
-                                rewardStatusMessage = "Ad is still loading — please try again in a moment."
-                            }
-                        )
+                    HorizontalDivider(color = pulseColors.cardBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        RecordStat("MINES", "${highScores.minesweeperWins}")
+                        RecordStat("CONNECT 4", "${highScores.connectFourWins}")
+                        RecordStat("SNAKE BEST", "${highScores.snakeBestScore}")
+                        RecordStat("MEMORY", if (highScores.memoryBestMoves > 0) "${highScores.memoryBestMoves}" else "-")
                     }
-                )
+                }
             }
         }
 

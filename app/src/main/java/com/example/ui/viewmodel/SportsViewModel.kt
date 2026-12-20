@@ -530,9 +530,27 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun recordSupporterReward(amount: Int = 1) {
+    fun recordMinesweeperWin() {
         viewModelScope.launch {
-            preferencesRepo.addSupporterStars(amount)
+            preferencesRepo.incrementMinesweeperWins()
+        }
+    }
+
+    fun recordConnectFourWin() {
+        viewModelScope.launch {
+            preferencesRepo.incrementConnectFourWins()
+        }
+    }
+
+    fun recordSnakeScore(score: Int) {
+        viewModelScope.launch {
+            preferencesRepo.recordSnakeBestScore(score)
+        }
+    }
+
+    fun recordMemoryMoves(moves: Int) {
+        viewModelScope.launch {
+            preferencesRepo.recordMemoryBestMoves(moves)
         }
     }
 

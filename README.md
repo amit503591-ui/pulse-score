@@ -11,13 +11,13 @@
 ## Features
 
 ### Live Scores & Detailed Match Scorecards
-- **Multi-Sport Coverage:** Cricket (IPL, ICC tournaments, international & T20 leagues), Football/Soccer (EPL, UCL, La Liga, Serie A, Bundesliga, MLS), Basketball (NBA), American Football (NFL, CFB), Baseball (MLB), Hockey (NHL), Tennis (ATP/WTA), Formula 1, UFC/MMA, Golf (PGA), and Rugby.
+- **Multi-Sport Coverage:** Cricket (IPL, ICC tournaments, international, T20 leagues, Women's/WPL, **Under-19**, and **Local/Club/Domestic** matches across multiple global regions), Football/Soccer (EPL, UCL, La Liga, Serie A, Bundesliga, MLS), Basketball (NBA), American Football (NFL, CFB), Baseball (MLB), Hockey (NHL), Tennis (ATP/WTA), Formula 1, UFC/MMA, Golf (PGA), and Rugby.
 - **Cricket Detailed Scorecards:** Innings selector tabs, full batting tables (`R`, `B`, `4s`, `6s`, `SR`, dismissal info), extras & run rate breakdown, Did-Not-Bat badges, Fall of Wickets, and full bowling figures (`O`, `M`, `R`, `W`, `ECON`).
 - **Multi-Sport Box Scores & Lineups:** Team-filtered, horizontally scrollable player stat tables and match lineups, plus head-to-head team stats comparison.
 
 ### Interactive 2D Tactical Field View
-- Real-time animated 2D pitch/field visualization synced with live match play-by-play events.
-- Live player movement, cricket fielding positions, ball trajectory animations (fours, sixes, wickets, goals, shots), and **tap-to-inspect** player hotspots showing player names and roles.
+- Real-time animated 2D pitch/field visualization with an inline live scoreboard strip that reacts directly to live score updates (`+6 SIX`, `+4 FOUR`, `WICKET`, quick runs, goals, and points).
+- Live player movement, cricket fielding positions (Powerplay / Attacking / Death Overs), wagon-wheel ball trajectory animations, and **tap-to-inspect** player hotspots showing player names and roles.
 
 ### All-Sports & Cricket Events News
 - Global multi-sport news wire spanning 12 major sports and dedicated Cricket coverage.
@@ -25,9 +25,9 @@
 - Built-in article reader with bookmarking/saved articles.
 
 ### 2D Arcade & Card Games (Offline Playable)
-12 built-in games with persistent high scores and win tracking via DataStore:
-- **Card Games:** Blackjack (4-deck shoe, Hit/Stand/Double Down), FreeCell (52-card supermoves & auto-foundation), Spider Solitaire (1-Suit & 2-Suit), Klondike Solitaire
-- **2D Puzzles & Board:** Chess (vs AI & 2-Player), 2048, Sudoku (9×9), Sliding Puzzle (3×3 & 4×4)
+16 built-in games with persistent high scores and win tracking via DataStore:
+- **Card Games:** Blackjack (4-deck shoe, Hit/Stand/Double Down), FreeCell (52-card supermoves & auto-foundation), Spider Solitaire (1-Suit & 2-Suit), Klondike Solitaire, Memory Match (4×4 Sports Pairs)
+- **2D Puzzles & Board:** Chess (vs AI & 2-Player), 2048, Sudoku (9×9), Sliding Puzzle (3×3 & 4×4), Minesweeper (8×8 & 9×9), Connect 4 (vs Smart AI & 2-Player), Snake (Wrap / Solid walls + swipe & D-pad)
 - **Sports Mini-Games:** Super Over Cricket, 5-Kick Penalty Duel, 3-Point Basketball Contest, and Live 2D Tactical Arena
 
 ### Following, Theme & In-App Updates
@@ -88,21 +88,19 @@ KEY_PASSWORD=your_key_password \
 
 ---
 
-## AdMob Ads Configuration
+## Adsterra Banner Ads
 
-PulseScore integrates the **Google Mobile Ads SDK** (`play-services-ads`) with **inline between-content banner cards** placed naturally across feeds:
+PulseScore displays **320×50 inline Adsterra iframe banners** inside sandboxed, lifecycle-aware `WebView` cards (HTTPS-only, no native JavaScript bridge, no file/content access) placed cleanly **between content on every screen**:
 - **Scores Feed:** Between live, upcoming, and final match card rows
 - **News Wire:** Between the Lead Story hero card and mid-feed articles
-- **Explore Archive:** Between featured Player/Team rows and between World Events & Cricket Facts
-- **Match Detail:** Between the Detailed Scorecard and Team Stats comparison
+- **Explore Archive:** Between featured Player/Team rows and World Events / Cricket Facts
 - **Games Arcade:** Between the active 2D game board and Arcade Records
+- **Following:** Between Followed Leagues, Sync Settings, Saved Articles, and API Telemetry
+- **Match Detail:** Across all 4 tabs (Scorecard, 2D Live Field, Key Plays, and Overview)
+- **Player Profile, Team Profile & Major Event Detail:** Between hero overview and detailed stats/history sections
 
-### Configured IDs
-- **AdMob App ID:** `ca-app-pub-5875917381642383~8851776749`
-- **Inline Banner Ad Unit ID:** `ca-app-pub-5875917381642383/9328233554`
-
-Debug builds automatically enforce official Google test ad unit IDs so local testing never generates invalid ad traffic, while release builds serve your live AdMob IDs automatically (and can still be overridden via GitHub Secrets: `ADMOB_APP_ID`, `ADMOB_BANNER_UNIT_ID`, `ADMOB_INTERSTITIAL_UNIT_ID`, `ADMOB_REWARDED_UNIT_ID`).
-
-> **Google Play Console:** Because the app uses Google AdMob and declares `com.google.android.gms.permission.AD_ID`, select **Yes, my app contains ads** and declare **Advertising ID** usage in Play Console App Content before publishing.
+- **Adsterra Banner Key:** `4cb4dd95ecfd628476c9ae184274fbca`
+- **Format / Size:** `iframe` (`320×50`)
+- **Script URL:** `https://bicea.org/22/4cb4dd95ecfd628476c9ae184274fbca`
 
 

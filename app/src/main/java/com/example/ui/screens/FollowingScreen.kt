@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
+import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.ApiEndpointHealth
 import com.example.data.model.NewsArticle
 import com.example.data.model.SportsLeague
@@ -205,6 +206,10 @@ fun FollowingScreen(
                     }
                 }
             }
+        }
+
+        item(key = "following_inline_ad_1") {
+            AdsterraInlineBannerCard(slotKey = "following_after_leagues")
         }
 
         // Real-Time Auto-Fetch & Appearance Card
@@ -411,6 +416,10 @@ fun FollowingScreen(
             }
         }
 
+        item(key = "following_inline_ad_2") {
+            AdsterraInlineBannerCard(slotKey = "following_before_telemetry")
+        }
+
         // Live REST API Telemetry Section
         if (uiState.endpointHealth.isNotEmpty()) {
             item(key = "api_health_card") {
@@ -486,7 +495,7 @@ fun FollowingScreen(
                         )
                     }
                     Text(
-                        text = "HTTPS-only network policy enforced • Google AdMob ads integrated (AD_ID & Internet permissions) • Zero dynamic code loading • Release AAB/APK signing configured for GitHub Actions.",
+                        text = "HTTPS-only network policy enforced • Sandboxed Adsterra WebView banners (no native JS bridge or file access) • Zero dynamic code loading • Release AAB/APK signing configured for GitHub Actions.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

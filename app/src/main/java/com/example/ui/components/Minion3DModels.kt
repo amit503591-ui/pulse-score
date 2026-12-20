@@ -124,6 +124,148 @@ fun classifyPlayAction(play: MatchPlayItem, category: SportCategory): LivePlayAc
     }
 }
 
+data class ParsedCricketScore(
+    val runs: Int,
+    val wickets: Int,
+    val overs: Float? = null
+)
+
+data class ScoreUpdateEvent(
+    val action: LivePlayAction,
+    val stamp: String,
+    val label: String,
+    val runsDelta: Int = 0,
+    val wicketsDelta: Int = 0
+)
+
+/**
+ * Parses common cricket score formats such as "142/3", "142-3", "142/3 (16.4)", "142", or "185/10 ov".
+ * Returns null if the string is blank, "-", or does not contain a valid leading integer run total.
+ */
+fun parseCricketScore(raw: String): ParsedCricketScore? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed == "-") return null
+    // If multiple innings exist (e.g. "210 & 84/2"), inspect the latest innings segment.
+    val segment = trimmed.substringAfterLast('&').trim()
+    val mainMatch = Regex("""(\d+)(?:\s*[/-]\s*(\d+))?""").find(segment) ?: return null
+    val runs = mainMatch.groupValues[1].toIntOrNull() ?: return null
+    val wickets = mainMatch.groupValues[2].toIntOrNull() ?: 0
+    val oversMatch = Regex("""\(?\s*(\d+\.\d+)\s*(?:ov|overs)?\s*\)?""", RegexOption.IGNORE_CASE)
+        .find(segment.removeRange(mainMatch.range))
+    val overs = oversMatch?.groupValues?.get(1)?.toFloatOrNull()
+    return ParsedCricketScore(runs = runs, wickets = wickets, overs = overs)
+}
+
+/**
+ * Detects the exact live gameplay reaction to trigger on the 2D field when a team's score string updates.
+ */
+fun detectScoreUpdateAction(
+    prevScore: String,
+    newScore: String,
+    teamAbbr: String,
+    category: SportCategory
+): ScoreUpdateEvent? {
+    val cleanNew = newScore.trim()
+    if (cleanNew.isEmpty() || cleanNew == "-" || cleanNew == prevScore.trim()) return null
+
+    if (category == SportCategory.CRICKET) {
+        val prev = parseCricketScore(prevScore)
+        val curr = parseCricketScore(cleanNew) ?: return null
+        if (prev == null) {
+            return ScoreUpdateEvent(
+                action = LivePlayAction.OPEN_PLAY_RALLY,
+                stamp = "$teamAbbr $cleanNew",
+                label = "LIVE SCORE • $teamAbbr $cleanNew"
+            )
+        }
+        val wicketDiff = curr.wickets - prev.wickets
+        val runDiff = curr.runs - prev.runs
+        return when {
+            wicketDiff > 0 -> ScoreUpdateEvent(
+                action = LivePlayAction.WICKET_OR_SAVE,
+                stamp = "WICKET! $cleanNew",
+                label = "LIVE WICKET • $teamAbbr $cleanNew",
+                runsDelta = runDiff.coerceAtLeast(0),
+                wicketsDelta = wicketDiff
+            )
+            runDiff >= 6 -> ScoreUpdateEvent(
+                action = LivePlayAction.BIG_SIX_OR_HOMERUN,
+                stamp = if (runDiff == 6) "SIX! +6" else "+$runDiff RUNS!",
+                label = "LIVE UPDATE • $teamAbbr $cleanNew (+$runDiff)",
+                runsDelta = runDiff
+            )
+            runDiff in 4..5 -> ScoreUpdateEvent(
+                action = LivePlayAction.BOUNDARY_FOUR,
+                stamp = "FOUR! +$runDiff",
+                label = "LIVE BOUNDARY • $teamAbbr $cleanNew (+$runDiff)",
+                runsDelta = runDiff
+            )
+            runDiff in 1..3 -> ScoreUpdateEvent(
+                action = LivePlayAction.OPEN_PLAY_RALLY,
+                stamp = "+$runDiff ${if (runDiff == 1) "RUN" else "RUNS"}",
+                label = "LIVE UPDATE • $teamAbbr $cleanNew (+$runDiff)",
+                runsDelta = runDiff
+            )
+            curr.overs != prev.overs -> ScoreUpdateEvent(
+                action = LivePlayAction.OPEN_PLAY_RALLY,
+                stamp = "LIVE • $cleanNew",
+                label = "NEW BALL • $teamAbbr $cleanNew"
+            )
+            else -> ScoreUpdateEvent(
+                action = LivePlayAction.OPEN_PLAY_RALLY,
+                stamp = "$teamAbbr $cleanNew",
+                label = "LIVE UPDATE • $teamAbbr $cleanNew"
+            )
+        }
+    }
+
+    val prevNum = Regex("""\d+""").find(prevScore)?.value?.toIntOrNull()
+    val currNum = Regex("""\d+""").find(cleanNew)?.value?.toIntOrNull()
+    val diff = if (prevNum != null && currNum != null) currNum - prevNum else 0
+
+    return when (category) {
+        SportCategory.BASKETBALL -> {
+            val stamp = when (diff) {
+                3 -> "SWISH! +3 PTS"
+                2 -> "BUCKET! +2 PTS"
+                1 -> "FREE THROW! +1"
+                else -> "$teamAbbr $cleanNew"
+            }
+            ScoreUpdateEvent(
+                action = if (diff >= 2) LivePlayAction.THREE_POINT_OR_DUNK else LivePlayAction.GOAL_OR_SCORE,
+                stamp = stamp,
+                label = "LIVE UPDATE • $teamAbbr $cleanNew",
+                runsDelta = diff.coerceAtLeast(0)
+            )
+        }
+        SportCategory.BASEBALL -> ScoreUpdateEvent(
+            action = if (diff >= 2) LivePlayAction.BIG_SIX_OR_HOMERUN else LivePlayAction.GOAL_OR_SCORE,
+            stamp = if (diff > 0) "RUN! +$diff" else "$teamAbbr $cleanNew",
+            label = "LIVE UPDATE • $teamAbbr $cleanNew",
+            runsDelta = diff.coerceAtLeast(0)
+        )
+        SportCategory.AMERICAN_FOOTBALL -> {
+            val stamp = when (diff) {
+                6, 7 -> "TOUCHDOWN! +$diff"
+                3 -> "FIELD GOAL! +3"
+                else -> if (diff > 0) "$teamAbbr +$diff" else "$teamAbbr $cleanNew"
+            }
+            ScoreUpdateEvent(
+                action = LivePlayAction.GOAL_OR_SCORE,
+                stamp = stamp,
+                label = "LIVE UPDATE • $teamAbbr $cleanNew",
+                runsDelta = diff.coerceAtLeast(0)
+            )
+        }
+        else -> ScoreUpdateEvent(
+            action = LivePlayAction.GOAL_OR_SCORE,
+            stamp = if (diff > 0) "GOAL! $teamAbbr" else "$teamAbbr $cleanNew",
+            label = "LIVE UPDATE • $teamAbbr $cleanNew",
+            runsDelta = diff.coerceAtLeast(0)
+        )
+    }
+}
+
 /**
  * Extracts real player names mentioned in live commentary (e.g., "Bumrah to Head, FOUR").
  */
