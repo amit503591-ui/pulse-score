@@ -15,9 +15,12 @@
 - **Cricket Detailed Scorecards:** Innings selector tabs, full batting tables (`R`, `B`, `4s`, `6s`, `SR`, dismissal info), extras & run rate breakdown, Did-Not-Bat badges, Fall of Wickets, and full bowling figures (`O`, `M`, `R`, `W`, `ECON`).
 - **Multi-Sport Box Scores & Lineups:** Team-filtered, horizontally scrollable player stat tables and match lineups, plus head-to-head team stats comparison.
 
-### Interactive 2D Tactical Field View
-- Real-time animated 2D pitch/field visualization with an inline live scoreboard strip that reacts directly to live score updates (`+6 SIX`, `+4 FOUR`, `WICKET`, quick runs, goals, and points).
-- Live player movement, cricket fielding positions (Powerplay / Attacking / Death Overs), wagon-wheel ball trajectory animations, and **tap-to-inspect** player hotspots showing player names and roles.
+### Live Scoreboard, Radio & In-App Streaming
+- **Broadcast Live Scoreboard:** Real-time match scoreboard tab inside Match Detail (replacing the old 2D tactical field simulation) with team scores, run rates, status equations, venue details, and latest key updates.
+- **Multi-Sport Score Sources:** Fetches live scores from **ESPN** (scoreboard, global header, personalized header, scorepanel) and **TheSportsDB** (`eventsday.php`) across Soccer, Basketball, Baseball, Ice Hockey, Rugby, and Cricket with automatic cross-source deduplication.
+- **Live Sports Radio (In-App Player):** Streams real HTTPS sports radio stations powered by the **Radio Browser API** (multi-mirror fallback `de1`, `at1`, `nl1`) with sport tag filters, search, play/pause/mute, and a persistent mini-player bar.
+- **In-App Live Streaming:** Extracts broadcast/watch links from live API responses, lists official free sports portals (ICC.tv, FIFA+, BBC Sport, ATP Tour, FIBA, Olympics, YouTube Live), and plays any valid HTTPS third-party stream URL directly inside a sandboxed in-app fullscreen player.
+- **Optimized Imagery:** Shared HTTPS URL normalizer upgrades `http://` and protocol-relative image URLs, fixes news card aspect ratios, uses `TopCenter` framing for athlete portraits, `Fit` framing for team badges, and sport-themed fallbacks so images never appear missing or deformed.
 
 ### All-Sports & Cricket Events News
 - Global multi-sport news wire spanning 12 major sports and dedicated Cricket coverage.
@@ -25,10 +28,10 @@
 - Built-in article reader with bookmarking/saved articles.
 
 ### 2D Arcade & Card Games (Offline Playable)
-16 built-in games with persistent high scores and win tracking via DataStore:
+15 built-in games with persistent high scores and win tracking via DataStore plus a compact live scoreboard ticker strip:
 - **Card Games:** Blackjack (4-deck shoe, Hit/Stand/Double Down), FreeCell (52-card supermoves & auto-foundation), Spider Solitaire (1-Suit & 2-Suit), Klondike Solitaire, Memory Match (4×4 Sports Pairs)
 - **2D Puzzles & Board:** Chess (vs AI & 2-Player), 2048, Sudoku (9×9), Sliding Puzzle (3×3 & 4×4), Minesweeper (8×8 & 9×9), Connect 4 (vs Smart AI & 2-Player), Snake (Wrap / Solid walls + swipe & D-pad)
-- **Sports Mini-Games:** Super Over Cricket, 5-Kick Penalty Duel, 3-Point Basketball Contest, and Live 2D Tactical Arena
+- **Sports Mini-Games:** Super Over Cricket, 5-Kick Penalty Duel, and 3-Point Basketball Contest
 
 ### Following, Theme & In-App Updates
 - Follow favorite leagues and save articles locally.
@@ -96,7 +99,7 @@ PulseScore displays **320×50 inline Adsterra iframe banners** inside sandboxed,
 - **Explore Archive:** Between featured Player/Team rows and World Events / Cricket Facts
 - **Games Arcade:** Between the active 2D game board and Arcade Records
 - **Following:** Between Followed Leagues, Sync Settings, Saved Articles, and API Telemetry
-- **Match Detail:** Across all 4 tabs (Scorecard, 2D Live Field, Key Plays, and Overview)
+- **Match Detail:** Across all 4 tabs (Scorecard, Live Board, Plays, and Info)
 - **Player Profile, Team Profile & Major Event Detail:** Between hero overview and detailed stats/history sections
 
 - **Adsterra Banner Key:** `4cb4dd95ecfd628476c9ae184274fbca`

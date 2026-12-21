@@ -261,41 +261,19 @@ fun TeamCrest(
             .size(size)
             .clip(CircleShape)
             .background(pulseColors.cardElevated)
-            .border(1.dp, pulseColors.cardBorder, CircleShape),
+            .border(1.dp, pulseColors.cardBorder, CircleShape)
+            .padding(4.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (!logoUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = logoUrl,
-                contentDescription = "$abbreviation team logo",
-                modifier = Modifier
-                    .size(size - 6.dp)
-                    .clip(CircleShape),
-                contentScale = ContentScale.Fit,
-                error = {
-                    TeamAbbreviationFallback(abbreviation)
-                },
-                loading = {
-                    TeamAbbreviationFallback(abbreviation)
-                }
-            )
-        } else {
-            TeamAbbreviationFallback(abbreviation)
-        }
+        PulseBadgeImage(
+            url = logoUrl,
+            contentDescription = "$abbreviation team logo",
+            fallbackText = abbreviation,
+            modifier = Modifier
+                .size(size - 8.dp)
+                .clip(RoundedCornerShape(8.dp))
+        )
     }
-}
-
-@Composable
-private fun TeamAbbreviationFallback(abbreviation: String) {
-    Text(
-        text = abbreviation.take(3),
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.sp
-        ),
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1
-    )
 }
 
 @Composable

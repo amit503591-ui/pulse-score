@@ -59,12 +59,14 @@ import com.example.data.model.MatchPlayItem
 import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
+import com.example.data.model.StreamLink
 import com.example.data.model.TeamCompetitor
 import com.example.data.model.TeamStatRow
 import com.example.ui.components.DetailedScorecardSection
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LivePulseBadge
-import com.example.ui.components.Minion3DArena
+import com.example.ui.components.LiveScoreboardPanel
+import com.example.ui.components.PulsePortraitImage
 import com.example.ui.components.TeamCrest
 import com.example.ui.components.VenueWeatherCard
 import com.example.ui.theme.LocalPulseColors
@@ -82,6 +84,8 @@ fun MatchDetailScreen(
     onRefresh: () -> Unit,
     onLeaderClick: (MatchLeaderItem) -> Unit = {},
     onTeamClick: (TeamCompetitor) -> Unit = {},
+    onOpenLiveRadio: (String) -> Unit = {},
+    onOpenStream: (StreamLink) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -190,11 +194,11 @@ fun MatchDetailScreen(
                 }
             }
 
-            // Segmented Tabs: Detailed Scorecard, 2D Live Field, Key Plays, Overview
+            // Segmented Tabs: Detailed Scorecard, Live Board, Key Plays, Info
             item(key = "detail_tabs") {
                 val tabs = listOf(
                     "Scorecard",
-                    "2D Field",
+                    "Live Board",
                     "Plays",
                     "Info"
                 )
@@ -319,42 +323,18 @@ fun MatchDetailScreen(
                         }
 
                         1 -> {
-                            item(key = "minion_3d_live") {
-                                Minion3DArena(
-                                    awayAbbr = detail.event.awayTeam.abbreviation,
-                                    homeAbbr = detail.event.homeTeam.abbreviation,
-                                    awayScoreText = detail.event.awayTeam.score,
-                                    homeScoreText = detail.event.homeTeam.score,
-                                    sportCategory = detail.event.league.category,
-                                    venueWeather = detail.venueWeather,
-                                    matchState = detail.event.state,
-                                    statusClock = detail.event.statusShortDetail,
-                                    awayColorHex = detail.event.awayTeam.accentHex,
-                                    homeColorHex = detail.event.homeTeam.accentHex,
-                                    keyPlays = detail.keyPlays,
-                                    latestPlayText = detail.keyPlays.firstOrNull()?.text,
-                                    leaders = detail.leaders,
-                                    awayLineup = detail.awayLineup,
-                                    homeLineup = detail.homeLineup,
-                                    onInspectPlayer = { playerName ->
-                                        val matchedLeader = detail.leaders.firstOrNull {
-                                            it.playerName.equals(playerName, ignoreCase = true)
-                                        }
-                                        onLeaderClick(
-                                            matchedLeader ?: MatchLeaderItem(
-                                                category = detail.event.league.category.label,
-                                                playerName = playerName,
-                                                position = "",
-                                                teamAbbreviation = detail.event.homeTeam.abbreviation,
-                                                statLine = "",
-                                                headshotUrl = null
-                                            )
-                                        )
+                            item(key = "live_scoreboard_panel") {
+                                LiveScoreboardPanel(
+                                    detail = detail,
+                                    onOpenLiveRadio = onOpenLiveRadio,
+                                    onOpenStream = onOpenStream,
+                                    onTeamClick = { isHome ->
+                                        onTeamClick(if (isHome) detail.event.homeTeam else detail.event.awayTeam)
                                     }
                                 )
                             }
-                            item(key = "match_detail_2d_inline_ad") {
-                                AdsterraInlineBannerCard(slotKey = "match_detail_2d_field")
+                            item(key = "match_detail_board_inline_ad") {
+                                AdsterraInlineBannerCard(slotKey = "match_detail_live_board")
                             }
                         }
 
@@ -1045,27 +1025,12 @@ private fun LeaderPerformanceCard(
                     .background(pulseColors.cardElevated),
                 contentAlignment = Alignment.Center
             ) {
-                if (!leader.headshotUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = leader.headshotUrl,
-                        contentDescription = leader.playerName,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        error = {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = pulseColors.goldAccent
-                            )
-                        }
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = pulseColors.goldAccent
-                    )
-                }
+                PulsePortraitImage(
+                    url = leader.headshotUrl,
+                    contentDescription = leader.playerName,
+                    modifier = Modifier.fillMaxSize(),
+                    fallbackTint = pulseColors.goldAccent
+                )
             }
 
             Column(modifier = Modifier.weight(1f)) {

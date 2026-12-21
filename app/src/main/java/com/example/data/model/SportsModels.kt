@@ -301,7 +301,8 @@ data class SportEvent(
     val venueLocation: String?,
     val broadcast: String?,
     val headlineNote: String?,
-    val rawLeaguePath: String? = null
+    val rawLeaguePath: String? = null,
+    val streamLinks: List<StreamLink> = emptyList()
 )
 
 data class NewsArticle(

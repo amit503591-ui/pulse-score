@@ -79,6 +79,8 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.PlayerTeamHistory
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ImportantFactCard
+import com.example.ui.components.PulseBadgeImage
+import com.example.ui.components.PulsePortraitImage
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
 import com.example.ui.theme.safeBottomInset
@@ -219,21 +221,12 @@ fun PlayerProfileScreen(
                             .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!profileState.portraitHint.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = profileState.portraitHint,
-                                contentDescription = profileState.playerName,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        PulsePortraitImage(
+                            url = profileState.portraitHint,
+                            contentDescription = profileState.playerName,
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackTint = MaterialTheme.colorScheme.primary
+                        )
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -645,29 +638,12 @@ private fun PlayerHeroCard(profile: PlayerProfile) {
                             .border(2.5.dp, Color(0xFFFBBF24), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!profile.portraitUrl.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = profile.portraitUrl,
-                                contentDescription = profile.name,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                error = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(44.dp),
-                                        tint = Color(0xFFFBBF24)
-                                    )
-                                }
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = null,
-                                modifier = Modifier.size(44.dp),
-                                tint = Color(0xFFFBBF24)
-                            )
-                        }
+                        PulsePortraitImage(
+                            url = profile.portraitUrl,
+                            contentDescription = profile.name,
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackTint = Color(0xFFFBBF24)
+                        )
                     }
 
                     if (!profile.jerseyNumber.isNullOrBlank()) {
@@ -923,29 +899,13 @@ private fun TeamHistoryCard(history: PlayerTeamHistory) {
                     .background(pulseColors.cardElevated),
                 contentAlignment = Alignment.Center
             ) {
-                if (!history.badgeUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = history.badgeUrl,
-                        contentDescription = history.teamName,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Fit,
-                        error = {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                PulseBadgeImage(
+                    url = history.badgeUrl,
+                    contentDescription = history.teamName,
+                    fallbackText = null,
+                    fallbackTint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
+                )
             }
 
             Column(modifier = Modifier.weight(1f)) {

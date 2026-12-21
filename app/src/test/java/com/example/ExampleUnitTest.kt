@@ -14,11 +14,14 @@ import com.example.data.model.SportsLeague
 import com.example.data.model.TeamMatchOutcome
 import com.example.data.model.TeamRecentMatch
 import com.example.data.remote.CricketJsonParser
+import com.example.data.remote.RadioBrowserStationDto
 import com.example.data.repository.AppUpdateRepository
+import com.example.data.repository.MediaRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.TeamRepository
 import com.example.data.repository.WeatherRepository
 import com.example.data.repository.classifyCricketLeague
+import com.example.ui.components.normalizeImageUrl
 import com.example.games.BlackjackEngine
 import com.example.games.BlackjackPhase
 import com.example.games.CardSuit
@@ -744,5 +747,151 @@ class ExampleUnitTest {
         assertEquals(MemoryStatus.WON, state.status)
         assertEquals(8, state.matchedPairs)
         assertEquals(8, state.moves)
+    }
+
+    @Test
+    fun imageUrlNormalizerUpgradesHttpAndProtocolRelativeAndRejectsInvalid() {
+        assertEquals("https://a.espncdn.com/logo.png", normalizeImageUrl("http://a.espncdn.com/logo.png"))
+        assertEquals("https://a.espncdn.com/photo.jpg", normalizeImageUrl("//a.espncdn.com/photo.jpg"))
+        assertEquals("https://example.com/img.png", normalizeImageUrl("  https://example.com/img.png  "))
+        assertNull(normalizeImageUrl(""))
+        assertNull(normalizeImageUrl("   "))
+        assertNull(normalizeImageUrl("javascript:alert(1)"))
+        assertNull(normalizeImageUrl("file:///etc/passwd"))
+        assertNull(normalizeImageUrl("not a url"))
+    }
+
+    @Test
+    fun mediaRepositoryValidatesHttpsStreamsAndFiltersRadioStations() {
+        assertTrue(MediaRepository.isValidHttpsStreamUrl("https://stream.bbc.co.uk/live.mp3"))
+        assertFalse(MediaRepository.isValidHttpsStreamUrl("http://insecure.example.com/live.mp3"))
+        assertFalse(MediaRepository.isValidHttpsStreamUrl("javascript:alert(1)"))
+        assertFalse(MediaRepository.isValidHttpsStreamUrl("intent://evil/#Intent;end"))
+
+        assertEquals(
+            "https://example.com/live",
+            MediaRepository.normalizeUserStreamUrl("http://example.com/live")
+        )
+        assertEquals(
+            "https://live.example.com/watch",
+            MediaRepository.normalizeUserStreamUrl("live.example.com/watch")
+        )
+        assertNull(MediaRepository.normalizeUserStreamUrl("javascript:void(0)"))
+
+        val stations = MediaRepository.mapAndFilterPlayableHttpsStations(
+            listOf(
+                RadioBrowserStationDto(
+                    stationuuid = "1",
+                    name = "Good Sports FM",
+                    url_resolved = "https://radio.example.com/sports.mp3",
+                    tags = "sports,cricket",
+                    country = "UK",
+                    bitrate = 128,
+                    votes = 500
+                ),
+                RadioBrowserStationDto(
+                    stationuuid = "2",
+                    name = "Insecure AM",
+                    url_resolved = "http://radio.example.com/insecure.mp3",
+                    country = "US",
+                    bitrate = 64,
+                    votes = 999
+                ),
+                RadioBrowserStationDto(
+                    stationuuid = "3",
+                    name = "Playlist Stream",
+                    url_resolved = "https://radio.example.com/list.pls",
+                    country = "IN",
+                    bitrate = 128,
+                    votes = 100
+                )
+            )
+        )
+        assertEquals(1, stations.size)
+        assertEquals("Good Sports FM", stations.first().name)
+        assertEquals(listOf("sports", "cricket"), stations.first().tags)
+
+        val cricketPortals = MediaRepository.officialStreamPortalsFor(SportCategory.CRICKET)
+        assertTrue(cricketPortals.isNotEmpty())
+        assertTrue(cricketPortals.all { MediaRepository.isValidHttpsStreamUrl(it.url) })
+        assertTrue(cricketPortals.any { it.url.contains("newsonair.gov.in") })
+        assertTrue(cricketPortals.any { it.url.contains("bcci.tv") })
+    }
+
+    @Test
+    fun indianSportsRadioAndErrorHandlingWorkCorrectly() {
+        // Every curated Indian Akashvani channel must use strict HTTPS
+        val curated = MediaRepository.curatedIndianRadioStations
+        assertTrue(curated.size >= 5)
+        assertTrue(curated.all { MediaRepository.isValidHttpsStreamUrl(it.streamUrl) })
+        assertTrue(curated.all { MediaRepository.isIndianStation(it) })
+
+        // Verify fallback from HTTP url_resolved to HTTPS url recovers valid station
+        val recovered = MediaRepository.mapAndFilterPlayableHttpsStations(
+            listOf(
+                RadioBrowserStationDto(
+                    stationuuid = "in_fb_1",
+                    name = "Akashvani Sports Test",
+                    url = "https://stream.example.in/live.m3u8",
+                    url_resolved = "http://stream.example.in/live.m3u8",
+                    countrycode = "IN",
+                    tags = "sports,cricket",
+                    bitrate = 96,
+                    votes = 200
+                )
+            )
+        )
+        assertEquals(1, recovered.size)
+        assertEquals("https://stream.example.in/live.m3u8", recovered.first().streamUrl)
+        assertEquals("India", recovered.first().country)
+
+        // Ranking puts Indian stations ahead when preferIndian = true and deduplicates by URL
+        val global = com.example.data.model.RadioStation(
+            id = "uk_1",
+            name = "UK Sports FM",
+            country = "United Kingdom",
+            tags = listOf("sports"),
+            streamUrl = "https://uk.example.com/live.mp3",
+            faviconUrl = null,
+            bitrateKbps = 128,
+            votes = 5000
+        )
+        val india = com.example.data.model.RadioStation(
+            id = "in_1",
+            name = "India Cricket FM",
+            country = "India",
+            tags = listOf("cricket", "india"),
+            streamUrl = "https://in.example.com/live.m3u8",
+            faviconUrl = null,
+            bitrateKbps = 64,
+            votes = 100
+        )
+        val ranked = MediaRepository.mergeAndRankStations(
+            apiStations = listOf(global, india),
+            curatedStations = listOf(india),
+            preferIndian = true
+        )
+        assertEquals(2, ranked.size)
+        assertEquals("in_1", ranked.first().id)
+
+        // Direct audio stream detection
+        assertTrue(MediaRepository.isDirectAudioStreamUrl("https://radio.example.in/cricket.mp3"))
+        assertTrue(MediaRepository.isDirectAudioStreamUrl("https://radio.example.in/feed.aac?token=1"))
+        assertFalse(MediaRepository.isDirectAudioStreamUrl("https://www.bcci.tv/videos"))
+        assertFalse(MediaRepository.isDirectAudioStreamUrl("http://radio.example.in/cricket.mp3"))
+
+        // Human-readable MediaPlayer error mapping
+        assertTrue(
+            com.example.media.SportsRadioPlayer.describeMediaError(
+                android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN,
+                android.media.MediaPlayer.MEDIA_ERROR_TIMED_OUT
+            ).contains("timed out", ignoreCase = true)
+        )
+        assertTrue(
+            com.example.media.SportsRadioPlayer.describeMediaError(
+                android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN,
+                android.media.MediaPlayer.MEDIA_ERROR_IO
+            ).contains("network", ignoreCase = true)
+        )
     }
 }

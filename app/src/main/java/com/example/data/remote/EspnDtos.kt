@@ -57,7 +57,15 @@ data class EspnEventDto(
     val name: String? = null,
     val shortName: String? = null,
     val competitions: List<EspnCompetitionDto>? = null,
-    val groupings: List<EspnGroupingDto>? = null
+    val groupings: List<EspnGroupingDto>? = null,
+    val links: List<EspnLinkDto>? = null
+)
+
+data class EspnLinkDto(
+    val href: String? = null,
+    val text: String? = null,
+    val shortText: String? = null,
+    val rel: List<String>? = null
 )
 
 data class EspnGroupingDto(
@@ -73,7 +81,8 @@ data class EspnCompetitionDto(
     val status: EspnStatusDto? = null,
     val broadcasts: List<EspnBroadcastDto>? = null,
     val geoBroadcasts: List<EspnGeoBroadcastDto>? = null,
-    val headlines: List<EspnEventHeadlineDto>? = null
+    val headlines: List<EspnEventHeadlineDto>? = null,
+    val links: List<EspnLinkDto>? = null
 )
 
 data class EspnVenueDto(

@@ -60,7 +60,7 @@ import com.example.data.model.MatchState
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.ui.components.DayNightToggleButton
-import com.example.ui.components.Minion3DArena
+import com.example.ui.components.LivePulseBadge
 import com.example.ui.screens.games.BlackjackBoard
 import com.example.ui.screens.games.ChessBoard
 import com.example.ui.screens.games.ConnectFourBoard
@@ -80,7 +80,7 @@ private enum class ArcadeFilter(val label: String) {
     ALL("All Games"),
     CARD_GAMES("Card Games"),
     CLASSICS_2D("2D Puzzles"),
-    SPORTS_3D("Sports & Live")
+    SPORTS_3D("Sports Games")
 }
 
 private enum class ArcadeGameId(
@@ -90,7 +90,6 @@ private enum class ArcadeGameId(
     val testTag: String,
     val filterGroup: ArcadeFilter
 ) {
-    MINION_3D("2D Field", "Live Tactical", Icons.Rounded.AutoAwesome, "game_tab_minion3d", ArcadeFilter.SPORTS_3D),
     BLACKJACK("Blackjack", "21 Casino", Icons.Rounded.Casino, "game_tab_blackjack", ArcadeFilter.CARD_GAMES),
     FREECELL("FreeCell", "52-Card Pro", Icons.Rounded.Style, "game_tab_freecell", ArcadeFilter.CARD_GAMES),
     SPIDER("Spider", "1 & 2 Suits", Icons.Rounded.Style, "game_tab_spider", ArcadeFilter.CARD_GAMES),
@@ -133,10 +132,7 @@ fun GamesScreen(
 ) {
     val pulseColors = LocalPulseColors.current
     var selectedFilter by rememberSaveable { mutableStateOf(ArcadeFilter.ALL) }
-    var selectedGameId by rememberSaveable { mutableStateOf(ArcadeGameId.MINION_3D) }
-    var syncedEventId by rememberSaveable { mutableStateOf<String?>(null) }
-    var arcadeAwayScore by rememberSaveable { mutableIntStateOf(0) }
-    var arcadeHomeScore by rememberSaveable { mutableIntStateOf(0) }
+    var selectedGameId by rememberSaveable { mutableStateOf(ArcadeGameId.BLACKJACK) }
 
     val visibleGames = remember(selectedFilter) {
         when (selectedFilter) {
@@ -146,10 +142,6 @@ fun GamesScreen(
     }
 
     val activeGame = if (selectedGameId in visibleGames) selectedGameId else visibleGames.first()
-
-    val syncedEvent = remember(liveEvents, syncedEventId) {
-        liveEvents.firstOrNull { it.id == syncedEventId }
-    }
 
     LazyColumn(
         modifier = modifier
@@ -200,6 +192,45 @@ fun GamesScreen(
                     isDark = isDarkTheme,
                     onToggle = onToggleDayNight
                 )
+            }
+        }
+
+        // Compact Live Scoreboard Ticker Strip (no 2D simulation)
+        if (liveEvents.isNotEmpty()) {
+            item(key = "games_live_scoreboard_strip") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(liveEvents.take(8), key = { "ticker_${it.league.id}_${it.id}" }) { ev ->
+                        val isLive = ev.state == MatchState.LIVE
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = pulseColors.cardSurface,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isLive) pulseColors.liveBadge.copy(alpha = 0.55f) else pulseColors.cardBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (isLive) LivePulseBadge(label = "LIVE")
+                                Text(
+                                    text = "${ev.awayTeam.abbreviation} ${ev.awayTeam.score} • ${ev.homeTeam.abbreviation} ${ev.homeTeam.score}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = ScoreMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -295,77 +326,6 @@ fun GamesScreen(
         // Active Playable Game
         item(key = "active_game_${activeGame.name}") {
             when (activeGame) {
-                ArcadeGameId.MINION_3D -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (liveEvents.isNotEmpty()) {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                item(key = "arcade_freeplay") {
-                                    val active = syncedEvent == null
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { syncedEventId = null },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (active) MaterialTheme.colorScheme.secondaryContainer else pulseColors.cardSurface,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (active) MaterialTheme.colorScheme.secondary else pulseColors.cardBorder
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "Arcade Play",
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                items(liveEvents.take(8), key = { "sync_${it.id}" }) { ev ->
-                                    val active = syncedEvent?.id == ev.id
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { syncedEventId = ev.id },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (active) MaterialTheme.colorScheme.secondaryContainer else pulseColors.cardSurface,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (active) MaterialTheme.colorScheme.secondary else pulseColors.cardBorder
-                                        )
-                                    ) {
-                                        Text(
-                                            text = "Sync: ${ev.awayTeam.abbreviation} vs ${ev.homeTeam.abbreviation}",
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Minion3DArena(
-                            awayAbbr = syncedEvent?.awayTeam?.abbreviation ?: "AUS",
-                            homeAbbr = syncedEvent?.homeTeam?.abbreviation ?: "IND",
-                            awayScoreText = syncedEvent?.awayTeam?.score ?: arcadeAwayScore.toString(),
-                            homeScoreText = syncedEvent?.homeTeam?.score ?: arcadeHomeScore.toString(),
-                            sportCategory = syncedEvent?.league?.category ?: SportCategory.CRICKET,
-                            venueWeather = null,
-                            matchState = syncedEvent?.state ?: MatchState.LIVE,
-                            statusClock = syncedEvent?.statusShortDetail ?: "LIVE 2D FIELD",
-                            awayColorHex = syncedEvent?.awayTeam?.accentHex,
-                            homeColorHex = syncedEvent?.homeTeam?.accentHex,
-                            latestPlayText = syncedEvent?.statusDetail,
-                            showArcadeScoreButtons = syncedEvent == null,
-                            onInteractiveGoal = { isHome ->
-                                if (isHome) arcadeHomeScore++ else arcadeAwayScore++
-                            }
-                        )
-                    }
-                }
                 ArcadeGameId.BLACKJACK -> BlackjackBoard(
                     blackjackWins = highScores.blackjackWins,
                     onWin = onRecordBlackjackWin

@@ -9,12 +9,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -62,6 +64,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.SportCategory
+import com.example.data.model.SportsLeague
+import com.example.data.repository.MediaRepository
+import com.example.ui.components.InAppStreamPlayerDialog
+import com.example.ui.components.LiveRadioAndStreamsSheet
+import com.example.ui.components.RadioMiniPlayerBar
 import com.example.ui.screens.FollowingScreen
 import com.example.ui.screens.GamesScreen
 import com.example.ui.screens.MajorEventDetailScreen
@@ -259,14 +267,26 @@ private fun PulseScoreApp(
                             ),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        PulseNavHost(
-                            navController = navController,
-                            viewModel = viewModel,
-                            isDarkTheme = isDarkTheme,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = 1040.dp)
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            PulseNavHost(
+                                navController = navController,
+                                viewModel = viewModel,
+                                isDarkTheme = isDarkTheme,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .widthIn(max = 1040.dp)
+                            )
+                            if (uiState.radioPlayerState.isActive) {
+                                RadioMiniPlayerBar(
+                                    playerState = uiState.radioPlayerState,
+                                    onTogglePlayPause = viewModel::toggleRadioPlayPause,
+                                    onToggleMute = viewModel::toggleRadioMute,
+                                    onStop = viewModel::stopRadio,
+                                    onExpand = { viewModel.openRadioSheet(uiState.selectedRadioTag) }
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -276,39 +296,50 @@ private fun PulseScoreApp(
                         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                     ),
                     bottomBar = {
-                        if (showTopLevelNav) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp,
-                                windowInsets = WindowInsets.navigationBars
-                            ) {
-                                topLevelDestinations.forEach { dest ->
-                                    val selected = currentRoute == dest.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTopLevel(dest.route) },
-                                        modifier = Modifier.testTag(dest.testTag),
-                                        icon = {
-                                            NavDestinationIcon(
-                                                dest = dest,
-                                                selected = selected,
-                                                liveCount = uiState.liveCount
+                        Column {
+                            if (uiState.radioPlayerState.isActive) {
+                                RadioMiniPlayerBar(
+                                    playerState = uiState.radioPlayerState,
+                                    onTogglePlayPause = viewModel::toggleRadioPlayPause,
+                                    onToggleMute = viewModel::toggleRadioMute,
+                                    onStop = viewModel::stopRadio,
+                                    onExpand = { viewModel.openRadioSheet(uiState.selectedRadioTag) }
+                                )
+                            }
+                            if (showTopLevelNav) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp,
+                                    windowInsets = WindowInsets.navigationBars
+                                ) {
+                                    topLevelDestinations.forEach { dest ->
+                                        val selected = currentRoute == dest.route
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { navigateTopLevel(dest.route) },
+                                            modifier = Modifier.testTag(dest.testTag),
+                                            icon = {
+                                                NavDestinationIcon(
+                                                    dest = dest,
+                                                    selected = selected,
+                                                    liveCount = uiState.liveCount
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(dest.labelRes),
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(dest.labelRes),
-                                                style = MaterialTheme.typography.labelMedium
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -321,10 +352,42 @@ private fun PulseScoreApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                if (showTopLevelNav) innerPadding else PaddingValues(0.dp)
+                                if (showTopLevelNav || uiState.radioPlayerState.isActive) innerPadding else PaddingValues(0.dp)
                             )
                     )
                 }
+            }
+
+            if (uiState.isRadioSheetVisible) {
+                val activeMatchEvent = when (val detailState = uiState.matchDetailState) {
+                    is MatchDetailUiState.Success -> detailState.detail.event
+                    is MatchDetailUiState.Loading -> detailState.previewEvent
+                    is MatchDetailUiState.Error -> detailState.previewEvent
+                    MatchDetailUiState.Idle -> null
+                }
+                LiveRadioAndStreamsSheet(
+                    radioStations = uiState.radioStations,
+                    isLoadingRadio = uiState.isLoadingRadio,
+                    radioError = uiState.radioError,
+                    selectedRadioTag = uiState.selectedRadioTag,
+                    radioPlayerState = uiState.radioPlayerState,
+                    eventStreamLinks = activeMatchEvent?.let { MediaRepository.streamLinksForEvent(it) }.orEmpty(),
+                    onSelectTag = viewModel::selectRadioTag,
+                    onSearchStations = viewModel::searchRadioStations,
+                    onRetryLoad = viewModel::retryRadioLoad,
+                    onPlayStation = viewModel::playRadioStation,
+                    onStopRadio = viewModel::stopRadio,
+                    onOpenStream = viewModel::openInAppStream,
+                    onDismiss = viewModel::closeRadioSheet
+                )
+            }
+
+            uiState.activeStreamLink?.let { streamLink ->
+                InAppStreamPlayerDialog(
+                    streamLink = streamLink,
+                    onDismiss = viewModel::closeInAppStream,
+                    onFallbackToAudio = viewModel::playStreamAsRadio
+                )
             }
         }
     }
@@ -392,6 +455,17 @@ private fun PulseNavHost(
                 onMajorEventClick = { majorEvent ->
                     viewModel.openMajorEvent(majorEvent)
                     navController.navigate(PulseRoutes.MAJOR_EVENT_DETAIL)
+                },
+                onOpenLiveRadio = {
+                    val smartTag = when {
+                        uiState.selectedLeague == SportsLeague.IPL ||
+                            uiState.selectedLeague == SportsLeague.WPL_CRICKET ||
+                            uiState.selectedLeague == SportsLeague.U19_CRICKET ||
+                            uiState.selectedLeague == SportsLeague.CLUB_CRICKET -> MediaRepository.TAG_INDIA
+                        uiState.selectedCategory == SportCategory.CRICKET -> "cricket"
+                        else -> MediaRepository.TAG_INDIA
+                    }
+                    viewModel.openRadioSheet(smartTag)
                 }
             )
         }
@@ -509,7 +583,9 @@ private fun PulseNavHost(
                         liveRecordHint = team.record
                     )
                     navController.navigate(PulseRoutes.TEAM_PROFILE)
-                }
+                },
+                onOpenLiveRadio = { tag -> viewModel.openRadioSheet(tag) },
+                onOpenStream = viewModel::openInAppStream
             )
         }
 

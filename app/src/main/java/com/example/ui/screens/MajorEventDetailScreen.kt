@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,7 @@ import com.example.ads.AdsterraInlineBannerCard
 import com.example.data.model.MajorEventDetail
 import com.example.data.model.MajorSportsEvent
 import com.example.ui.components.ImportantFactCard
+import com.example.ui.components.PulseRemoteImage
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
 import com.example.ui.theme.safeBottomInset
@@ -172,34 +174,19 @@ fun MajorEventDetailScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(190.dp),
+                        .aspectRatio(16f / 9f),
                     shape = RoundedCornerShape(22.dp),
                     border = BorderStroke(1.dp, pulseColors.goldAccent.copy(alpha = 0.5f))
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (!loadedDetail?.heroImageUrl.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = loadedDetail?.heroImageUrl,
-                                contentDescription = previewEvent.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                error = {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_hero_stadium_1796566971017),
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                }
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_hero_stadium_1796566971017),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+                        PulseRemoteImage(
+                            url = loadedDetail?.heroImageUrl,
+                            contentDescription = previewEvent.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            category = previewEvent.category,
+                            useStadiumPhotoFallback = true
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

@@ -69,6 +69,14 @@ interface EspnApiService {
         @Query("dates") dates: String? = null
     ): ResponseBody
 
+    @GET("https://site.web.api.espn.com/apis/v2/scoreboard/header")
+    suspend fun getSportWebHeader(
+        @Query("sport") sport: String,
+        @Query("league") league: String? = null,
+        @Query("lang") lang: String = "en",
+        @Query("dates") dates: String? = null
+    ): ResponseBody
+
     @GET("apis/personalized/v2/scoreboard/header")
     suspend fun getCricketPersonalizedHeaderRaw(
         @Query("sport") sport: String = "cricket",

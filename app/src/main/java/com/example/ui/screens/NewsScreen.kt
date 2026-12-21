@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +80,7 @@ import com.example.R
 import com.example.data.model.NewsArticle
 import com.example.data.model.SportCategory
 import com.example.data.model.SportsLeague
+import com.example.ui.components.PulseRemoteImage
 import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.leagueIconFor
@@ -429,7 +432,8 @@ private fun LeadNewsHeroCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(248.dp)
+            .aspectRatio(16f / 10f)
+            .heightIn(min = 210.dp, max = 280.dp)
             .testTag("lead_news_card")
             .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onOpen),
@@ -437,7 +441,12 @@ private fun LeadNewsHeroCard(
         border = BorderStroke(1.dp, pulseColors.cardBorder)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            ArticleHeroImage(imageUrl = article.imageUrl, contentDescription = article.headline)
+            ArticleHeroImage(
+                imageUrl = article.imageUrl,
+                contentDescription = article.headline,
+                category = article.league.category,
+                useStadiumPhotoFallback = true
+            )
 
             Box(
                 modifier = Modifier
@@ -545,10 +554,16 @@ fun NewsArticleCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .width(116.dp)
+                    .height(78.dp)
+                    .clip(RoundedCornerShape(12.dp))
             ) {
-                ArticleHeroImage(imageUrl = article.imageUrl, contentDescription = article.headline)
+                ArticleHeroImage(
+                    imageUrl = article.imageUrl,
+                    contentDescription = article.headline,
+                    category = article.league.category,
+                    useStadiumPhotoFallback = false
+                )
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -573,10 +588,7 @@ fun NewsArticleCard(
                         )
                     }
 
-                    IconButton(
-                        onClick = onToggleSave,
-                        modifier = Modifier.size(36.dp)
-                    ) {
+                    IconButton(onClick = onToggleSave) {
                         Icon(
                             imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = if (isSaved) "Remove saved article" else "Save article",
@@ -612,38 +624,19 @@ fun NewsArticleCard(
 @Composable
 private fun ArticleHeroImage(
     imageUrl: String?,
-    contentDescription: String
+    contentDescription: String,
+    category: SportCategory = SportCategory.ALL,
+    useStadiumPhotoFallback: Boolean = false
 ) {
-    if (!imageUrl.isNullOrBlank()) {
-        SubcomposeAsyncImage(
-            model = imageUrl,
-            contentDescription = contentDescription,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            error = {
-                Image(
-                    painter = painterResource(id = R.drawable.img_hero_stadium_1796566971017),
-                    contentDescription = contentDescription,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            },
-            loading = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(LocalPulseColors.current.cardElevated)
-                )
-            }
-        )
-    } else {
-        Image(
-            painter = painterResource(id = R.drawable.img_hero_stadium_1796566971017),
-            contentDescription = contentDescription,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-    }
+    PulseRemoteImage(
+        url = imageUrl,
+        contentDescription = contentDescription,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+        alignment = Alignment.Center,
+        category = category,
+        useStadiumPhotoFallback = useStadiumPhotoFallback
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -675,10 +668,15 @@ fun ArticleReaderSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(200.dp)
+                    .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(18.dp))
             ) {
-                ArticleHeroImage(imageUrl = article.imageUrl, contentDescription = article.headline)
+                ArticleHeroImage(
+                    imageUrl = article.imageUrl,
+                    contentDescription = article.headline,
+                    category = article.league.category,
+                    useStadiumPhotoFallback = true
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

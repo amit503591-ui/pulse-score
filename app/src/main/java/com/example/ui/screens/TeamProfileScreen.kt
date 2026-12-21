@@ -72,6 +72,7 @@ import com.example.data.model.TeamRecentMatch
 import com.example.data.model.TeamRecordSummary
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ImportantFactCard
+import com.example.ui.components.PulseBadgeImage
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
 import com.example.ui.theme.safeBottomInset
@@ -476,31 +477,13 @@ private fun TeamHeroBanner(team: TeamProfile) {
                         .border(2.5.dp, Color(0xFFFBBF24), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!team.badgeUrl.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = team.badgeUrl,
-                            contentDescription = team.name,
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Fit,
-                            error = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(40.dp),
-                                    tint = Color(0xFFFBBF24)
-                                )
-                            }
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                            tint = Color(0xFFFBBF24)
-                        )
-                    }
+                    PulseBadgeImage(
+                        url = team.badgeUrl,
+                        contentDescription = team.name,
+                        fallbackText = null,
+                        fallbackTint = Color(0xFFFBBF24),
+                        modifier = Modifier.size(62.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

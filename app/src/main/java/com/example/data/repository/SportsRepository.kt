@@ -13,6 +13,7 @@ import com.example.data.model.PlayerBoxscoreTable
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
+import com.example.data.model.StreamLink
 import com.example.data.model.TeamCompetitor
 import com.example.data.model.TeamStatRow
 import com.example.data.remote.CricketJsonParser
@@ -21,6 +22,7 @@ import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnCompetitionDto
 import com.example.data.remote.EspnCompetitorDto
 import com.example.data.remote.EspnEventDto
+import com.example.data.remote.EspnLinkDto
 import com.example.data.remote.EspnSummaryResponse
 import com.example.data.remote.SportsDbCricketEventDto
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +113,14 @@ class SportsRepository(
                 }
             }
 
+            val nonCricketTsdbSports = nonCricketLeagues
+                .mapNotNull { leagueToSportsDbSportName(it.category) }
+                .distinct()
+                .take(4)
+            val tsdbMultiDeferred = nonCricketTsdbSports.map { (tsdbSport, fallbackLeague) ->
+                async { fetchTheSportsDbMultiSportEvents(isoDateParam, tsdbSport, fallbackLeague) }
+            }
+
             // For Cricket, query ESPN's live global header + personalized header + web/site scorepanel + TheSportsDB.
             // Passing null dates on TODAY ensures live multi-day Tests and cross-timezone ODIs/T20s always appear.
             val cricketDateParam = if (dateFilter == DateFilterOption.TODAY) null else dateParam
@@ -127,11 +137,11 @@ class SportsRepository(
                 emptyList()
             }
 
-            nonCricketDeferred.awaitAll() to cricketDeferred.awaitAll()
+            val nonCricketCombined = (nonCricketDeferred + tsdbMultiDeferred).awaitAll()
+            nonCricketCombined to cricketDeferred.awaitAll()
         }
 
-        val nonCricketEvents = nonCricketResults.flatMap { it.first }
-            .distinctBy { "${it.league.id}_${it.id}" }
+        val nonCricketEvents = deduplicateCricketEvents(nonCricketResults.flatMap { it.first })
 
         // Deduplicate Cricket events preferring LIVE + non-empty scores + rich ESPN series metadata
         val rawCricketEvents = cricketResults.flatMap { it.first }
@@ -384,6 +394,71 @@ class SportsRepository(
                 false
             )
         }
+    }
+
+    private fun leagueToSportsDbSportName(category: SportCategory): Pair<String, SportsLeague>? = when (category) {
+        SportCategory.SOCCER -> "Soccer" to SportsLeague.PREMIER_LEAGUE
+        SportCategory.BASKETBALL -> "Basketball" to SportsLeague.NBA
+        SportCategory.BASEBALL -> "Baseball" to SportsLeague.MLB
+        SportCategory.HOCKEY -> "Ice Hockey" to SportsLeague.NHL
+        SportCategory.RUGBY -> "Rugby" to SportsLeague.RUGBY
+        SportCategory.AMERICAN_FOOTBALL -> "American Football" to SportsLeague.NFL
+        else -> null
+    }
+
+    private suspend fun fetchTheSportsDbMultiSportEvents(
+        isoDate: String,
+        sportName: String,
+        fallbackLeague: SportsLeague
+    ): Triple<List<SportEvent>, ApiEndpointHealth, Boolean> {
+        val startNs = System.nanoTime()
+        val encodedSport = sportName.replace(" ", "%20")
+        val url = "https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$isoDate&s=$encodedSport"
+        return try {
+            val response = cricketSourcesApi.getCricketEventsByDay(isoDate, sportName)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val mapped = response.events.orEmpty()
+                .take(20)
+                .mapNotNull { dto -> mapSportsDbGenericEvent(dto, fallbackLeague) }
+            Triple(
+                mapped,
+                ApiEndpointHealth(
+                    league = fallbackLeague,
+                    endpointUrl = url,
+                    isHealthy = true,
+                    latencyMs = elapsedMs,
+                    itemCount = mapped.size,
+                    lastError = null
+                ),
+                true
+            )
+        } catch (e: Exception) {
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            Triple(
+                emptyList(),
+                ApiEndpointHealth(
+                    league = fallbackLeague,
+                    endpointUrl = url,
+                    isHealthy = false,
+                    latencyMs = elapsedMs,
+                    itemCount = 0,
+                    lastError = e.localizedMessage ?: "TheSportsDB $sportName feed unavailable"
+                ),
+                false
+            )
+        }
+    }
+
+    private fun mapSportsDbGenericEvent(
+        dto: SportsDbCricketEventDto,
+        fallbackLeague: SportsLeague
+    ): SportEvent? {
+        val mapped = mapSportsDbCricketEvent(dto) ?: return null
+        val leagueLabel = dto.strLeague?.trim().orEmpty()
+        return mapped.copy(
+            league = fallbackLeague,
+            headlineNote = if (leagueLabel.isNotBlank()) "TheSportsDB • $leagueLabel" else "TheSportsDB • ${fallbackLeague.displayName}"
+        )
     }
 
     internal fun resolveCricketLeagueByName(name: String): SportsLeague =
@@ -1061,7 +1136,8 @@ class SportsRepository(
                 eventShortName = dto.shortName.orEmpty(),
                 eventDate = comp.date ?: dto.date.orEmpty(),
                 competition = comp,
-                league = league
+                league = league,
+                parentLinks = dto.links.orEmpty()
             )
         }
     }
@@ -1072,7 +1148,8 @@ class SportsRepository(
         eventShortName: String,
         eventDate: String,
         competition: EspnCompetitionDto,
-        league: SportsLeague
+        league: SportsLeague,
+        parentLinks: List<EspnLinkDto> = emptyList()
     ): SportEvent? {
         val competitors = competition.competitors.orEmpty()
         if (competitors.size < 2) return null
@@ -1108,6 +1185,12 @@ class SportsRepository(
             .firstOrNull { it.isNotBlank() }
             ?: if (competitors.size > 2 && eventName.isNotBlank()) eventName else null
 
+        val extractedStreams = extractStreamLinks(
+            links = competition.links.orEmpty() + parentLinks,
+            broadcastLabel = broadcast,
+            isLive = state == MatchState.LIVE
+        )
+
         return SportEvent(
             id = eventId,
             league = league,
@@ -1125,8 +1208,35 @@ class SportsRepository(
             venueName = competition.venue?.fullName,
             venueLocation = buildVenueLocation(competition.venue?.address),
             broadcast = broadcast,
-            headlineNote = headlineNote
+            headlineNote = headlineNote,
+            streamLinks = extractedStreams
         )
+    }
+
+    private fun extractStreamLinks(
+        links: List<EspnLinkDto>,
+        broadcastLabel: String?,
+        isLive: Boolean
+    ): List<StreamLink> {
+        return links.mapIndexedNotNull { idx, link ->
+            val href = link.href?.trim().orEmpty()
+            if (!MediaRepository.isValidHttpsStreamUrl(href)) return@mapIndexedNotNull null
+            val rels = link.rel.orEmpty().map { it.lowercase(Locale.US) }
+            val text = link.text?.trim().orEmpty().ifBlank { link.shortText?.trim().orEmpty() }
+            val isWatchOrLive = rels.any {
+                it.contains("live") || it.contains("watch") || it.contains("video") || it.contains("stream") || it.contains("gamecast")
+            } || text.contains("watch", ignoreCase = true) || text.contains("live", ignoreCase = true)
+            if (!isWatchOrLive) return@mapIndexedNotNull null
+            StreamLink(
+                id = "espn_link_${idx}_${href.hashCode()}",
+                title = text.ifBlank { broadcastLabel?.let { "Watch on $it" } ?: "Live Match Center" },
+                provider = broadcastLabel ?: "ESPN",
+                url = href,
+                isLive = isLive,
+                isVideo = rels.any { it.contains("video") || it.contains("watch") || it.contains("stream") },
+                sourceLabel = "API Link"
+            )
+        }.distinctBy { it.url }.take(3)
     }
 
     private fun mapCompetitor(dto: EspnCompetitorDto, isHome: Boolean): TeamCompetitor {

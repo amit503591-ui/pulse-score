@@ -15,17 +15,22 @@ import com.example.data.model.MajorSportsEvent
 import com.example.data.model.NewsArticle
 import com.example.data.model.PlayerProfile
 import com.example.data.model.PlayerSearchItem
+import com.example.data.model.RadioPlayerState
+import com.example.data.model.RadioStation
 import com.example.data.model.SportCategory
 import com.example.data.model.SportEvent
 import com.example.data.model.SportsLeague
+import com.example.data.model.StreamLink
 import com.example.data.model.TeamProfile
 import com.example.data.model.TeamSearchItem
 import com.example.data.repository.AppUpdateCheckResult
 import com.example.data.repository.AppUpdateRepository
 import com.example.data.repository.MajorEventRepository
+import com.example.data.repository.MediaRepository
 import com.example.data.repository.PlayerRepository
 import com.example.data.repository.SportsRepository
 import com.example.data.repository.TeamRepository
+import com.example.media.SportsRadioPlayer
 import com.example.ui.theme.ThemePreference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -109,7 +114,15 @@ data class PulseUiState(
     val teamProfileState: TeamProfileUiState = TeamProfileUiState.Idle,
     val majorEventState: MajorEventUiState = MajorEventUiState.Idle,
     val appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
-    val preferences: UserPreferences = UserPreferences()
+    val preferences: UserPreferences = UserPreferences(),
+
+    val isRadioSheetVisible: Boolean = false,
+    val selectedRadioTag: String = "sports",
+    val radioStations: List<RadioStation> = emptyList(),
+    val isLoadingRadio: Boolean = false,
+    val radioError: String? = null,
+    val radioPlayerState: RadioPlayerState = RadioPlayerState(),
+    val activeStreamLink: StreamLink? = null
 ) {
     val displayedEvents: List<SportEvent>
         get() = if (liveOnlyFilter) {
@@ -144,6 +157,8 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     private val teamRepository = TeamRepository()
     private val majorEventRepository = MajorEventRepository()
     private val appUpdateRepository = AppUpdateRepository()
+    private val mediaRepository = MediaRepository()
+    private val radioPlayer = SportsRadioPlayer(application.applicationContext)
     private val preferencesRepo = PreferencesRepository(application.applicationContext)
 
     private val _uiState = MutableStateFlow(PulseUiState())
@@ -159,6 +174,8 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
     private var teamProfileJob: Job? = null
     private var majorEventJob: Job? = null
     private var updateCheckJob: Job? = null
+    private var radioLoadJob: Job? = null
+    private var lastRadioQuery: String = ""
     private var activeDetailEvent: SportEvent? = null
     private var activePlayerRequest: Triple<String, String?, String?>? = null
     private var activeTeamRequest: Pair<Triple<String, String?, String?>, String?>? = null
@@ -166,7 +183,16 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         observePreferences()
+        observeRadioPlayer()
         startAutoRefreshLoop()
+    }
+
+    private fun observeRadioPlayer() {
+        viewModelScope.launch {
+            radioPlayer.state.collect { playerState ->
+                _uiState.update { it.copy(radioPlayerState = playerState) }
+            }
+        }
     }
 
     private fun observePreferences() {
@@ -740,5 +766,141 @@ class SportsViewModel(application: Application) : AndroidViewModel(application) 
             val result = appUpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
             _uiState.update { it.copy(appUpdateState = AppUpdateUiState.Checked(result)) }
         }
+    }
+
+    fun openRadioSheet(suggestedTag: String = "sports") {
+        val tagToUse = suggestedTag.ifBlank { "sports" }
+        val previousTag = _uiState.value.selectedRadioTag
+        val hadStations = _uiState.value.radioStations.isNotEmpty()
+        val shouldReload = !hadStations || previousTag != tagToUse || lastRadioQuery.isNotBlank()
+        _uiState.update {
+            it.copy(
+                isRadioSheetVisible = true,
+                selectedRadioTag = tagToUse,
+                radioStations = if (previousTag != tagToUse) emptyList() else it.radioStations,
+                radioError = if (shouldReload) null else it.radioError
+            )
+        }
+        if (shouldReload) {
+            lastRadioQuery = ""
+            loadRadioStations(tag = tagToUse, query = "")
+        }
+    }
+
+    fun closeRadioSheet() {
+        _uiState.update { it.copy(isRadioSheetVisible = false) }
+    }
+
+    fun selectRadioTag(tag: String) {
+        lastRadioQuery = ""
+        _uiState.update {
+            it.copy(
+                selectedRadioTag = tag,
+                radioStations = emptyList(),
+                radioError = null
+            )
+        }
+        loadRadioStations(tag = tag, query = "")
+    }
+
+    fun searchRadioStations(query: String) {
+        radioLoadJob?.cancel()
+        val cleaned = query.trim()
+        lastRadioQuery = cleaned
+        if (cleaned.isEmpty()) {
+            loadRadioStations(tag = _uiState.value.selectedRadioTag, query = "")
+            return
+        }
+        if (cleaned.length < 2) return
+        radioLoadJob = viewModelScope.launch {
+            delay(350L)
+            loadRadioStations(tag = _uiState.value.selectedRadioTag, query = cleaned)
+        }
+    }
+
+    fun retryRadioLoad() {
+        loadRadioStations(tag = _uiState.value.selectedRadioTag, query = lastRadioQuery)
+    }
+
+    private fun loadRadioStations(tag: String, query: String) {
+        radioLoadJob?.cancel()
+        radioLoadJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingRadio = true, radioError = null) }
+            val result = mediaRepository.fetchLiveSportsRadio(tag = tag, query = query)
+            result.fold(
+                onSuccess = { stations ->
+                    _uiState.update {
+                        it.copy(
+                            radioStations = stations,
+                            isLoadingRadio = false,
+                            radioError = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRadio = false,
+                            radioError = err.localizedMessage ?: "Unable to fetch live sports radio stations."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun playRadioStation(station: RadioStation) {
+        radioPlayer.playStation(station)
+    }
+
+    fun toggleRadioPlayPause() {
+        radioPlayer.togglePlayPause()
+    }
+
+    fun toggleRadioMute() {
+        radioPlayer.toggleMute()
+    }
+
+    fun stopRadio() {
+        radioPlayer.stop()
+    }
+
+    fun openInAppStream(link: StreamLink) {
+        if (!MediaRepository.isValidHttpsStreamUrl(link.url)) return
+        // Direct HTTPS audio files play far more reliably in the native radio player than WebView
+        if (MediaRepository.isDirectAudioStreamUrl(link.url)) {
+            playStreamAsRadio(link)
+            return
+        }
+        // Pause radio cleanly if opening a video stream so audio doesn't overlap
+        if (_uiState.value.radioPlayerState.isActive && link.isVideo) {
+            radioPlayer.stop()
+        }
+        _uiState.update { it.copy(activeStreamLink = link, isRadioSheetVisible = false) }
+    }
+
+    fun playStreamAsRadio(link: StreamLink) {
+        if (!MediaRepository.isValidHttpsStreamUrl(link.url)) return
+        val audioStation = RadioStation(
+            id = "stream_${link.url.hashCode()}",
+            name = link.title.ifBlank { "Live Sports Audio" },
+            country = link.provider.ifBlank { "Live Stream" },
+            tags = listOf("live", "stream"),
+            streamUrl = link.url,
+            faviconUrl = null,
+            bitrateKbps = 0,
+            votes = 0
+        )
+        _uiState.update { it.copy(activeStreamLink = null) }
+        radioPlayer.playStation(audioStation)
+    }
+
+    fun closeInAppStream() {
+        _uiState.update { it.copy(activeStreamLink = null) }
+    }
+
+    override fun onCleared() {
+        radioPlayer.release()
+        super.onCleared()
     }
 }

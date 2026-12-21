@@ -82,6 +82,8 @@ import com.example.data.model.SportCategory
 import com.example.data.model.TeamSearchItem
 import com.example.ui.components.DayNightToggleButton
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.PulseBadgeImage
+import com.example.ui.components.PulsePortraitImage
 import com.example.ui.components.categoryIconFor
 import com.example.ui.theme.LocalPulseColors
 import com.example.ui.theme.ScoreMonoFontFamily
@@ -1096,19 +1098,12 @@ private fun PlayerSearchResultCard(
                     .background(pulseColors.cardElevated),
                 contentAlignment = Alignment.Center
             ) {
-                if (!item.thumbUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = item.thumbUrl,
-                        contentDescription = item.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        error = {
-                            Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        }
-                    )
-                } else {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
+                PulsePortraitImage(
+                    url = item.thumbUrl,
+                    contentDescription = item.name,
+                    modifier = Modifier.fillMaxSize(),
+                    fallbackTint = MaterialTheme.colorScheme.primary
+                )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -1166,19 +1161,13 @@ private fun TeamSearchResultCard(
                     .background(pulseColors.cardElevated),
                 contentAlignment = Alignment.Center
             ) {
-                if (!item.badgeUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = item.badgeUrl,
-                        contentDescription = item.name,
-                        modifier = Modifier.size(36.dp),
-                        contentScale = ContentScale.Fit,
-                        error = {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        }
-                    )
-                } else {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                }
+                PulseBadgeImage(
+                    url = item.badgeUrl,
+                    contentDescription = item.name,
+                    fallbackText = null,
+                    fallbackTint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(34.dp)
+                )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
