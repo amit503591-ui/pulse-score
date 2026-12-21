@@ -7,6 +7,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -75,10 +76,16 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -700,12 +707,15 @@ fun InAppStreamPlayerDialog(
     onFallbackToAudio: ((StreamLink) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember(streamLink.url) { mutableStateOf(streamLink.url) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewGeneration by remember(streamLink.url) { mutableIntStateOf(0) }
+    val activeDestroyedFlag = remember(webViewGeneration) { AtomicBoolean(false) }
 
     BackHandler(enabled = customFullscreenView != null) {
         runCatching { customViewCallback?.onCustomViewHidden() }
@@ -713,15 +723,22 @@ fun InAppStreamPlayerDialog(
         customViewCallback = null
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { customViewCallback?.onCustomViewHidden() }
-            webViewRef?.apply {
-                stopLoading()
-                loadUrl("about:blank")
-                destroy()
+    DisposableEffect(lifecycleOwner, webViewGeneration) {
+        val observer = LifecycleEventObserver { _, event ->
+            val wv = webViewRef ?: return@LifecycleEventObserver
+            if (activeDestroyedFlag.get()) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> runCatching { wv.onResume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { wv.onPause() }
+                else -> Unit
             }
-            webViewRef = null
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { customViewCallback?.onCustomViewHidden() }
+            customFullscreenView = null
+            customViewCallback = null
         }
     }
 
@@ -779,7 +796,12 @@ fun InAppStreamPlayerDialog(
                             onClick = {
                                 loadError = null
                                 isLoading = true
-                                webViewRef?.reload()
+                                val wv = webViewRef
+                                if (wv != null && !activeDestroyedFlag.get()) {
+                                    wv.reload()
+                                } else {
+                                    webViewGeneration++
+                                }
                             }
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Reload stream")
@@ -809,109 +831,134 @@ fun InAppStreamPlayerDialog(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    allowFileAccess = false
-                                    allowContentAccess = false
-                                    mediaPlaybackRequiresUserGesture = false
-                                    setSupportZoom(true)
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val nextUrl = request?.url?.toString().orEmpty()
-                                        return if (MediaRepository.isValidHttpsStreamUrl(nextUrl)) {
-                                            currentUrl = nextUrl
-                                            false
-                                        } else {
-                                            // Block non-HTTPS schemes (http, file, intent, javascript)
-                                            true
+                    key(webViewGeneration) {
+                        val instanceDestroyed = activeDestroyedFlag
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        allowFileAccess = false
+                                        allowContentAccess = false
+                                        mediaPlaybackRequiresUserGesture = false
+                                        setSupportZoom(true)
+                                        builtInZoomControls = true
+                                        displayZoomControls = false
+                                        loadWithOverviewMode = true
+                                        useWideViewPort = true
+                                    }
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val nextUrl = request?.url?.toString().orEmpty()
+                                            return if (MediaRepository.isValidHttpsStreamUrl(nextUrl)) {
+                                                currentUrl = nextUrl
+                                                false
+                                            } else {
+                                                // Block non-HTTPS schemes (http, file, intent, javascript)
+                                                true
+                                            }
                                         }
-                                    }
 
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        isLoading = true
-                                        loadError = null
-                                    }
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            isLoading = true
+                                            loadError = null
+                                        }
 
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        isLoading = false
-                                    }
-
-                                    override fun onReceivedError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        error: WebResourceError?
-                                    ) {
-                                        if (request?.isForMainFrame == true) {
+                                        override fun onPageFinished(view: WebView?, url: String?) {
                                             isLoading = false
-                                            loadError = error?.description?.toString()
-                                                ?: "The stream provider blocked embedded playback or is offline."
                                         }
-                                    }
 
-                                    override fun onReceivedHttpError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        errorResponse: WebResourceResponse?
-                                    ) {
-                                        if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                isLoading = false
+                                                loadError = error?.description?.toString()
+                                                    ?: "The stream provider blocked embedded playback or is offline."
+                                            }
+                                        }
+
+                                        override fun onReceivedHttpError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            errorResponse: WebResourceResponse?
+                                        ) {
+                                            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                                                isLoading = false
+                                                val code = errorResponse?.statusCode ?: 0
+                                                loadError = "Stream provider returned HTTP $code. Try opening in browser."
+                                            }
+                                        }
+
+                                        override fun onReceivedSslError(
+                                            view: WebView?,
+                                            handler: SslErrorHandler?,
+                                            error: SslError?
+                                        ) {
+                                            // Always cancel untrusted TLS connections; never bypass SSL errors
+                                            handler?.cancel()
                                             isLoading = false
-                                            val code = errorResponse?.statusCode ?: 0
-                                            loadError = "Stream provider returned HTTP $code. Try opening in browser."
+                                            loadError = "Secure HTTPS connection could not be verified for this stream."
+                                        }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            // Prevent host app crash if Chromium renderer crashes or is killed
+                                            destroyWebViewSafely(view, instanceDestroyed, crashed = true)
+                                            if (webViewRef === view) {
+                                                webViewRef = null
+                                            }
+                                            customFullscreenView = null
+                                            customViewCallback = null
+                                            isLoading = false
+                                            loadError = "Video renderer restarted due to memory pressure. Tap Retry to reload."
+                                            return true
                                         }
                                     }
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                            if (view != null) {
+                                                customFullscreenView = view
+                                                customViewCallback = callback
+                                            }
+                                        }
 
-                                    override fun onReceivedSslError(
-                                        view: WebView?,
-                                        handler: SslErrorHandler?,
-                                        error: SslError?
-                                    ) {
-                                        // Always cancel untrusted TLS connections; never bypass SSL errors
-                                        handler?.cancel()
+                                        override fun onHideCustomView() {
+                                            customFullscreenView = null
+                                            customViewCallback = null
+                                        }
+                                    }
+                                    if (MediaRepository.isValidHttpsStreamUrl(currentUrl)) {
+                                        loadUrl(currentUrl)
+                                    } else {
                                         isLoading = false
-                                        loadError = "Secure HTTPS connection could not be verified for this stream."
+                                        loadError = "Only valid HTTPS stream links are supported."
                                     }
+                                    webViewRef = this
                                 }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                        if (view != null) {
-                                            customFullscreenView = view
-                                            customViewCallback = callback
-                                        }
-                                    }
-
-                                    override fun onHideCustomView() {
-                                        customFullscreenView = null
-                                        customViewCallback = null
-                                    }
+                            },
+                            onRelease = { wv ->
+                                destroyWebViewSafely(wv, instanceDestroyed)
+                                if (webViewRef === wv) {
+                                    webViewRef = null
                                 }
-                                if (MediaRepository.isValidHttpsStreamUrl(streamLink.url)) {
-                                    loadUrl(streamLink.url)
-                                } else {
-                                    isLoading = false
-                                    loadError = "Only valid HTTPS stream links are supported."
-                                }
-                                webViewRef = this
                             }
-                        }
-                    )
+                        )
+                    }
 
                     // Render error overlay AFTER WebView so Retry / Browser / Audio actions stay visible and clickable
                     if (loadError != null) {
@@ -947,7 +994,12 @@ fun InAppStreamPlayerDialog(
                                     onClick = {
                                         loadError = null
                                         isLoading = true
-                                        webViewRef?.loadUrl(currentUrl)
+                                        val wv = webViewRef
+                                        if (wv != null && !activeDestroyedFlag.get()) {
+                                            wv.loadUrl(currentUrl)
+                                        } else {
+                                            webViewGeneration++
+                                        }
                                     },
                                     modifier = Modifier.testTag("stream_retry_button")
                                 ) {

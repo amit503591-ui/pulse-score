@@ -629,6 +629,14 @@ class ExampleUnitTest {
         assertTrue(html.contains("'height' : 50"))
         assertTrue(html.contains("'width' : 320"))
         assertTrue(html.contains("src=\"https://bicea.org/22/4cb4dd95ecfd628476c9ae184274fbca\""))
+
+        com.example.ads.AdsterraWebViewHealth.resetForTest()
+        assertFalse(com.example.ads.AdsterraWebViewHealth.shouldDisableBannerWebViews())
+        com.example.ads.AdsterraWebViewHealth.recordRendererCrash()
+        assertFalse(com.example.ads.AdsterraWebViewHealth.shouldDisableBannerWebViews())
+        com.example.ads.AdsterraWebViewHealth.recordRendererCrash()
+        assertTrue(com.example.ads.AdsterraWebViewHealth.shouldDisableBannerWebViews())
+        com.example.ads.AdsterraWebViewHealth.resetForTest()
     }
 
     @Test
